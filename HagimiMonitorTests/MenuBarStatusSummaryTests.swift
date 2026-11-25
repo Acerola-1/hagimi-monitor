@@ -148,4 +148,40 @@ struct MenuBarStatusSummaryTests {
             dismissalInProgress: true
         ))
     }
+
+    @Test("Status item hover tooltip uses a short debounce and clamps inside screen visible frame")
+    func statusItemHoverTooltipDebounceAndGeometry() {
+        #expect(FluidPanelStatusItemToolTipPolicy.hoverDebounceDelay > 0)
+        #expect(FluidPanelStatusItemToolTipPolicy.hoverDebounceDelay <= 0.2)
+
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+        let tipSize = CGSize(width: 220, height: 40)
+
+        let middleAnchor = CGRect(x: 900, y: 875, width: 25, height: 25)
+        let middleFrame = StatusItemHoverTooltipGeometry.frame(
+            tipSize: tipSize,
+            anchorRect: middleAnchor,
+            screenFrame: screen
+        )
+        #expect(middleFrame.origin.x == 900)
+        #expect(middleFrame.maxY == middleAnchor.minY - StatusItemHoverTooltipGeometry.verticalGap)
+        #expect(middleFrame.size == tipSize)
+
+        let rightEdgeAnchor = CGRect(x: 1405, y: 875, width: 25, height: 25)
+        let rightFrame = StatusItemHoverTooltipGeometry.frame(
+            tipSize: tipSize,
+            anchorRect: rightEdgeAnchor,
+            screenFrame: screen
+        )
+        #expect(rightFrame.maxX == screen.maxX - StatusItemHoverTooltipGeometry.screenMargin)
+        #expect(rightFrame.maxY == rightEdgeAnchor.minY - StatusItemHoverTooltipGeometry.verticalGap)
+
+        let leftEdgeAnchor = CGRect(x: 0, y: 875, width: 25, height: 25)
+        let leftFrame = StatusItemHoverTooltipGeometry.frame(
+            tipSize: tipSize,
+            anchorRect: leftEdgeAnchor,
+            screenFrame: screen
+        )
+        #expect(leftFrame.minX == screen.minX + StatusItemHoverTooltipGeometry.screenMargin)
+    }
 }
