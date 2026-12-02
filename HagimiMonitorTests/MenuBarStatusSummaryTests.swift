@@ -5,6 +5,23 @@ import Testing
 @Suite("Menu bar status summary & appearance")
 struct MenuBarStatusSummaryTests {
 
+    @Test("摘要只在播报的百分比、压力或徽章变化时判为不同")
+    func equalityUsesPresentedValues() {
+        func summary(_ load: Double, pressure: MemoryPressureLevel = .normal,
+                     alert: Bool = false, hud: Bool = false) -> MenuBarStatusSummary {
+            MenuBarStatusSummary(
+                combinedLoad: load, coreLevel: .normal, cpuUsage: load, gpuUsage: load,
+                memoryPressure: pressure, showsAlert: alert, showsHUDBadge: hud
+            )
+        }
+
+        #expect(summary(24.6) == summary(25.4))
+        #expect(summary(25.4) != summary(25.5))
+        #expect(summary(25.4) != summary(25.4, pressure: .warning))
+        #expect(summary(25.4) != summary(25.4, alert: true))
+        #expect(summary(25.4) != summary(25.4, hud: true))
+    }
+
     @Test("Tooltip and accessibility value include rounded percentages, core level, and memory pressure")
     func formatsCombinedAndSubsystemBreakdown() {
         let normal = MenuBarStatusSummary(

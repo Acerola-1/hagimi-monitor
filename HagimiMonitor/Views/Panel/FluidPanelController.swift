@@ -497,7 +497,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     /// 全等时据此跳过 ImageRenderer 快照,消除「指标模式每秒重绘」这一常驻 CPU 热点。
     private var lastMetricsRenderKey: MenuBarMetricsRenderKey?
     private var statusHoverTooltipController: StatusItemHoverTooltipController?
-    private var lastAccessibilityValue: String?
+    private var lastAccessibilitySummary: MenuBarStatusSummary?
 
     private var shouldShowStatusItemToolTip: Bool {
         FluidPanelStatusItemToolTipPolicy.shouldShow(
@@ -772,6 +772,14 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         // 快得多,图标墨色随焦点迅速跟随。option(.initial) 顺带完成首刷。
         button.publisher(for: \.effectiveAppearance, options: [.new])
             .sink { [weak self] _ in self?.refreshStatusItemImage() }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.lastAccessibilitySummary = nil
+                self?.refreshStatusItemImage()
+            }
             .store(in: &cancellables)
 
         // 系统「增强对比度」等辅助显示设置变更时立即重刷，保证菜单栏图标同步响应。
@@ -1424,10 +1432,9 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
             showsAlert: showsAlert,
             showsHUDBadge: showsHUDBadge
         )
-        let value = summary.accessibilityValue
-        guard value != lastAccessibilityValue else { return }
-        lastAccessibilityValue = value
-        statusItem.button?.setAccessibilityValue(value)
+        guard summary != lastAccessibilitySummary else { return }
+        lastAccessibilitySummary = summary
+        statusItem.button?.setAccessibilityValue(summary.accessibilityValue)
     }
 
     private func makeStatusSummary(
