@@ -147,6 +147,48 @@ struct TopProcessRowTests {
         #expect(unfrozenResolved == updatedLive)
     }
 
+    @Test func emptyFrozenRankingAllowsFirstResult() {
+        let rows: [pid_t] = [42]
+        let visible = ProcessRankingFreeze.resolve(live: rows, frozen: [], id: { $0 }) { _, updated in
+            updated
+        }
+        #expect(visible == rows)
+    }
+
+    @Test func gpuDeltasKeepSurvivingClientsAndAttributeOnlyActiveBackends() {
+        let previous: [UInt64: GPUClientTimes] = [
+            10: GPUClientTimes(pid: 101, timeByAPI: ["Metal": 100]),
+            11: GPUClientTimes(pid: 101, timeByAPI: ["Metal": 1_000]),
+            12: GPUClientTimes(pid: 101, timeByAPI: ["Metal": 50, "GL/CL": 300]),
+            13: GPUClientTimes(pid: 202, timeByAPI: ["Metal": 10]),
+            14: GPUClientTimes(pid: 303, timeByAPI: ["": 5]),
+        ]
+        let current: [UInt64: GPUClientTimes] = [
+            10: GPUClientTimes(pid: 101, timeByAPI: ["Metal": 125]),
+            12: GPUClientTimes(pid: 101, timeByAPI: ["Metal": 50, "GL/CL": 320]),
+            13: GPUClientTimes(pid: 202, timeByAPI: ["Metal": 5]),
+            14: GPUClientTimes(pid: 303, timeByAPI: ["": 12]),
+            15: GPUClientTimes(pid: 404, timeByAPI: ["Metal": 8_000]),
+        ]
+
+        let old = GPUClientSnapshot(counters: previous, observedIDs: Set(previous.keys))
+        let new = GPUClientSnapshot(counters: current, observedIDs: Set(current.keys))
+        #expect(new.deltas(since: old) == [
+            101: ["Metal": 25, "GL/CL": 20],
+            303: ["": 7],
+            404: ["Metal": 8_000],
+        ])
+    }
+
+    @Test func gpuDeltasSkipUnknownBaselinesForPreviouslySeenClientsAndPartialScans() {
+        let new = GPUClientSnapshot(
+            counters: [15: GPUClientTimes(pid: 404, timeByAPI: ["Metal": 8_000])],
+            observedIDs: [15]
+        )
+        #expect(new.deltas(since: GPUClientSnapshot(counters: [:], observedIDs: [15])).isEmpty)
+        #expect(new.deltas(since: GPUClientSnapshot(counters: [:], observedIDs: nil)).isEmpty)
+    }
+
     @MainActor
     @Test func onlyNetworkAddressMetricsAreCopyableAndBadgeFormatsSingleCore() {
         #expect(MetricDetailGrid.isCopyableMetric(kind: .network, name: "ipv4"))

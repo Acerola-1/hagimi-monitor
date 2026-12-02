@@ -184,25 +184,23 @@ nonisolated private let machTimeToNanos: Double = {
 
 /// CPU 差分游标:自持上拍 TASKINFO 快照,各使用方(面板 2s、统计 60s)各用
 /// 独立游标,互不截断对方的差分窗口。
-/// 安全不变式：内部状态仅在串行采样队列（procSampleQueue）上读写，不存在跨线程并发修改。
+/// 安全不变式：内部状态只由各自的串行采样队列读写，不存在跨线程并发修改。
 nonisolated final class CPUDeltaCursor: @unchecked Sendable {
     private var previousSnapshot: [pid_t: (user: UInt64, system: UInt64)] = [:]
-    private var previousTime: Date?
+    private var previousTime: TimeInterval?
 
-    /// 枚举全部进程并读 TASKINFO 累计 CPU 时间,与上拍快照差分得到窗口内
-    /// 占用率;首拍无基线返回空。枚举走 sysctl(KERN_PROC_ALL),沙盒内亦放行。
-    func sample(limit: Int, includeSystemProcesses: Bool) -> [RawCPUProcess] {
+    /// 枚举全部进程并读 TASKINFO 累计 CPU 时间。基线未建立或窗口过短时返回 nil。
+    func sample(limit: Int, includeSystemProcesses: Bool) -> [RawCPUProcess]? {
         let snapshot = taskInfoCPUSnapshot()
-        let now = Date()
+        let now = ProcessInfo.processInfo.systemUptime
+        let wall = previousTime.map { now - $0 }
+        // 保留原基线，等累计到足够长的窗口再计算。
+        if let wall, wall <= 0.1 { return nil }
         defer {
             previousSnapshot = snapshot
             previousTime = now
         }
-
-        guard let previousTime else { return [] }
-        let wall = now.timeIntervalSince(previousTime)
-        // 窗口过短差分噪声过大,延后一拍再出数。
-        guard wall > 0.1 else { return [] }
+        guard let wall else { return nil }
 
         var perProcess: [pid_t: Double] = [:]
         perProcess.reserveCapacity(snapshot.count)

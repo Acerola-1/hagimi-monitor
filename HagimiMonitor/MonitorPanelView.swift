@@ -3019,7 +3019,7 @@ nonisolated enum ProcessRankingFreeze {
         id: (Item) -> pid_t,
         mergeLive: (_ existing: Item, _ updated: Item) -> Item
     ) -> [Item] {
-        guard let frozen else { return live }
+        guard let frozen, !frozen.isEmpty else { return live }
         var byPID: [pid_t: Item] = [:]
         for item in live {
             let pid = id(item)
@@ -3090,7 +3090,7 @@ private struct TopProcessList: View {
 
     private func syncFreezeState() {
         if isInteractionFrozen {
-            if frozenRows == nil {
+            if frozenRows == nil, !rows.isEmpty {
                 frozenRows = rows
             }
         } else {
@@ -3170,6 +3170,9 @@ private struct TopProcessList: View {
             .contentShape(Rectangle())
             .onHover { hovering in
                 isListHovering = hovering
+                syncFreezeState()
+            }
+            .onChange(of: rows.isEmpty) { _, _ in
                 syncFreezeState()
             }
             .animation(.easeInOut(duration: 0.2), value: visibleRows.count)
@@ -3406,7 +3409,7 @@ private struct FrozenTrafficProcessList: View {
 
     private func syncFreezeState() {
         if isInteractionFrozen {
-            if frozenRows == nil {
+            if frozenRows == nil, !rows.isEmpty {
                 frozenRows = rows
             }
         } else {
@@ -3440,6 +3443,9 @@ private struct FrozenTrafficProcessList: View {
             .contentShape(Rectangle())
             .onHover { hovering in
                 isListHovering = hovering
+                syncFreezeState()
+            }
+            .onChange(of: rows.isEmpty) { _, _ in
                 syncFreezeState()
             }
             .animation(.easeInOut(duration: 0.2), value: visibleRows.count)
