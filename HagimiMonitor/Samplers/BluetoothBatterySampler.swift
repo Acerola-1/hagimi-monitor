@@ -35,7 +35,7 @@ import OSLog
 /// 学习一次后永久生效,此后设备改名、多设备并存都能稳定合并。
 ///
 /// 成本与缓存:system_profiler 启动数百毫秒,探针按 10s 周期在后台队列轮询;
-/// IOBluetooth 查询微秒级,主线程独立刷新;BLE 电量由常驻读取器订阅推送。
+/// IOBluetooth 连接通知在独立队列注册，设备快照在注册返回后刷新；BLE 电量由常驻读取器订阅推送。
 /// 结果经 @Published 回主线程。
 ///
 /// 响应速度:10s 轮询只是兜底,连断变化由 IOBluetooth 通知事件驱动——
@@ -105,6 +105,38 @@ nonisolated struct ProfilerProbeState {
     }
 }
 
+/// 通知注册与注销由串行队列持有，系统授权未完成时仍能响应主线程事件。
+nonisolated final class BluetoothConnectObserver: NSObject, @unchecked Sendable {
+    private let queue: DispatchQueue
+    private let onConnect: @MainActor @Sendable () -> Void
+    private var notification: IOBluetoothUserNotification?
+
+    init(queue: DispatchQueue, onConnect: @escaping @MainActor @Sendable () -> Void) {
+        self.queue = queue
+        self.onConnect = onConnect
+    }
+
+    func register(onReady: @escaping @MainActor @Sendable (BluetoothConnectObserver) -> Void) {
+        queue.async {
+            self.notification = IOBluetoothDevice.register(
+                forConnectNotifications: self, selector: #selector(Self.didConnect(_:device:))
+            )
+            DispatchQueue.main.async { onReady(self) }
+        }
+    }
+
+    func unregister() {
+        queue.async {
+            self.notification?.unregister()
+            self.notification = nil
+        }
+    }
+
+    @objc func didConnect(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        DispatchQueue.main.async { [onConnect] in onConnect() }
+    }
+}
+
 final class BluetoothBatterySampler: NSObject {
     /// 兜底轮询周期:连断变化由 IOBluetooth 通知即时驱动,此周期仅覆盖
     /// 通知遗漏场景(如设备休眠导致的静默链路变化)。
@@ -123,6 +155,7 @@ final class BluetoothBatterySampler: NSObject {
 
     private var timer: AnyCancellable?
     private let queue = DispatchQueue(label: "com.acerola.hagimi-monitor.bluetooth-probe", qos: .utility)
+    private let connectObserverQueue = DispatchQueue(label: "com.acerola.hagimi-monitor.bluetooth-connect", qos: .utility)
     private let bleReader = BLEBatteryReader()
 
     /// IOBluetooth 最新快照(主线程镜像,已连接设备,归一化地址)。
@@ -152,8 +185,8 @@ final class BluetoothBatterySampler: NSObject {
     private var cbControllerUpdatedAt: Date?
     /// 已学身份绑定(归一化 MAC -> BindingRecord),跨启动持久。
     private var identityBindings: [String: BindingRecord] = [:]
-    /// 全局连接通知持有体;unregister 后置 nil,避免重复注销。
-    private var connectObserver: IOBluetoothUserNotification?
+    private var connectObserver: BluetoothConnectObserver?
+    private var connectObserverRegistrationPending = false
     /// 每台已连接设备的断开通知(归一化地址 -> 通知对象),随清单动态注册/注销。
     private var disconnectObservers: [String: IOBluetoothUserNotification] = [:]
     /// 连断事件防抖任务(合并连发链路事件为一次快速刷新)。
@@ -203,6 +236,10 @@ final class BluetoothBatterySampler: NSObject {
                 UserDefaults.standard.set(encoded, forKey: Self.bindingsDefaultsKey)
             }
         }
+    }
+
+    deinit {
+        connectObserver?.unregister()
     }
 
     func start() {
@@ -276,14 +313,6 @@ final class BluetoothBatterySampler: NSObject {
         if CBManager.authorization == .allowedAlways {
             bleReader.ensureWatching()
         }
-        // 全局连接通知:任何设备链路建立即回调,事件驱动取代轮询等待。
-        connectObserver = IOBluetoothDevice.register(
-            forConnectNotifications: self, selector: #selector(ioDeviceDidConnect(_:device:))
-        )
-        // 快速路径先行(微秒级,面板首开即有清单)。周期性 profiler 只在面板可见时补电量。
-        refreshIO()
-        // 启动时已连接的设备不算「新连接」,后续重试只针对事件驱动的新设备。
-        previouslySeenAddresses = Set(ioDevices.map(\.address))
         timer = Timer.publish(every: Self.sampleInterval, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
@@ -292,9 +321,35 @@ final class BluetoothBatterySampler: NSObject {
                 guard self.profilerProbeState.isEnabled else { return }
                 self.probeProfiler(queueIfBusy: false)
             }
+        registerConnectObserver()
         // timer 是 probeProfiler 的运行态前提;先安装再补首帧画像。
         if profilerProbeState.isEnabled {
             probeProfiler()
+        }
+    }
+
+    private func registerConnectObserver() {
+        guard timer != nil, connectObserver == nil, !connectObserverRegistrationPending else { return }
+        connectObserverRegistrationPending = true
+        let generation = sessionGeneration
+        let observer = BluetoothConnectObserver(queue: connectObserverQueue) { [weak self] in
+            guard let self, self.sessionGeneration == generation else { return }
+            self.scheduleEventRefresh(retries: true)
+        }
+        observer.register { [weak self] observer in
+            guard let self else {
+                observer.unregister()
+                return
+            }
+            self.connectObserverRegistrationPending = false
+            guard self.sessionGeneration == generation else {
+                observer.unregister()
+                self.registerConnectObserver()
+                return
+            }
+            self.connectObserver = observer
+            self.refreshIO()
+            self.previouslySeenAddresses = Set(self.ioDevices.map(\.address))
         }
     }
 
@@ -360,9 +415,9 @@ final class BluetoothBatterySampler: NSObject {
         publishMerged()
     }
 
-    /// 快速路径:IOBluetooth 枚举(微秒级)主线程执行,连断状态即时发布,
-    /// 不等 system_profiler。同时维护每设备断开通知的注册表。
     private func refreshIO() {
+        // 连接通知和设备查询使用同一系统服务，待授权期间仍可处理其余数据源。
+        guard connectObserver != nil else { return }
         ioDevices = ioConnectedDevices()
         let names = Set(pairedAudioDevices.flatMap { Array(nameAliases[$0.address] ?? [$0.name]) })
         let pairedAddresses = Set(pairedAudioDevices.map(\.address))
@@ -438,20 +493,7 @@ final class BluetoothBatterySampler: NSObject {
 
     // MARK: - 事件驱动(连断通知)
 
-    /// 设备连接通知回调。IOBluetooth 的回调派发线程不保证是注册线程
-    /// (实测在非主线程触发);工程默认 MainActor 隔离下,带 @objc 入口的
-    /// 隔离校验会在非主线程直接 trap,故必须 nonisolated 收下,再跳回主线程
-    /// 进入防抖(状态均为 MainActor 镜像)。
-    @objc nonisolated private func ioDeviceDidConnect(
-        _ notification: IOBluetoothUserNotification, device: IOBluetoothDevice
-    ) {
-        DispatchQueue.main.async { [weak self] in
-            self?.scheduleEventRefresh(retries: true)
-        }
-    }
-
-    /// 设备断开通知回调(随清单注册,断开的设备从下一轮清单消失)。
-    /// 派发线程契约同连接通知,见 ioDeviceDidConnect。
+    /// 设备断开通知可能在非主线程到达，回主线程后合并刷新。
     @objc nonisolated private func ioDeviceDidDisconnect(
         _ notification: IOBluetoothUserNotification, device: IOBluetoothDevice
     ) {

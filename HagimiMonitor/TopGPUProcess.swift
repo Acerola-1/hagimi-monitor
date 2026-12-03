@@ -10,7 +10,7 @@ struct TopGPUProcess: Identifiable, Equatable, @unchecked Sendable {
     let name: String
     /// 采样窗口内的 GPU 占用百分比(累计 GPU 时间增量 / 窗口时长)。
     let gpuUsage: Double
-    /// 该进程提交 GPU 工作所用的图形 API(如 Metal)。
+    /// 驱动记录的、采样窗口内占用时间最多的图形后端。
     let api: String
     let icon: NSImage?
 
@@ -30,33 +30,56 @@ struct RawGPUProcess: Sendable {
     let api: String
 }
 
-/// GPU 差分游标:自持上拍累计 GPU 时间快照,各使用方(面板 2s、统计 60s)各用
-/// 独立游标,互不截断对方的差分窗口。
-/// 安全不变式：内部状态仅在串行队列（procSampleQueue）上读写，不存在跨线程并发修改。
+nonisolated struct GPUClientTimes {
+    let pid: pid_t
+    let timeByAPI: [String: UInt64]
+}
+
+/// 记录完整枚举过的客户端，包括驱动尚未上报 AppUsage 的节点。
+/// 枚举中途失败时 observedIDs 为 nil，仍可对两拍都读到的计数求差。
+nonisolated struct GPUClientSnapshot {
+    let counters: [UInt64: GPUClientTimes]
+    let observedIDs: Set<UInt64>?
+
+    func deltas(since previous: GPUClientSnapshot) -> [pid_t: [String: UInt64]] {
+        var byPID: [pid_t: [String: UInt64]] = [:]
+        for (id, client) in counters {
+            let before = previous.counters[id]
+            if let before {
+                guard before.pid == client.pid else { continue }
+            } else {
+                // 只给确认在窗口内出现的客户端使用零基线。
+                guard previous.observedIDs?.contains(id) == false else { continue }
+            }
+
+            for (api, time) in client.timeByAPI {
+                let previousTime = before?.timeByAPI[api] ?? 0
+                guard time > previousTime else { continue }
+                byPID[client.pid, default: [:]][api, default: 0] += time - previousTime
+            }
+        }
+        return byPID
+    }
+}
+
+/// 面板与统计各持一份差分快照，每份由各自的串行采样队列读写。
 nonisolated final class GPUDeltaCursor: @unchecked Sendable {
-    private var previous: (perPid: [pid_t: UInt64], timestamp: TimeInterval)?
+    private var previous: (clients: GPUClientSnapshot, timestamp: TimeInterval)?
 
-    /// 后台采样 GPU 占用最高的 N 个进程。
-    /// 数据源是 AGX user client 的 accumulatedGPUTime(纳秒累计值),两次采样差分
-    /// 除以窗口时长即占用率;首拍只建立基线返回空。按宿主 App 合并子进程。
-    func sample(limit: Int, includeSystemProcesses: Bool) -> [RawGPUProcess] {
-        let current = gpuTimePerClientPid()
+    /// 读取驱动的累计 GPU 时间。基线未建立或窗口过短时返回 nil。
+    func sample(limit: Int, includeSystemProcesses: Bool) -> [RawGPUProcess]? {
+        guard let current = gpuTimePerClient() else { return nil }
         let now = ProcessInfo.processInfo.systemUptime
-        defer { previous = (current.mapValues { $0.gpuTime }, now) }
+        let elapsed = previous.map { now - $0.timestamp }
+        // 保留原基线，等累计到足够长的窗口再计算。
+        if let elapsed, elapsed <= 0.5 { return nil }
+        defer { previous = (current, now) }
+        guard let previous, let elapsed else { return nil }
 
-        guard let previous else { return [] }
-        let elapsed = now - previous.timestamp
-        guard elapsed > 0.5 else { return [] }
-
-        // responsiblePid -> (path, usageDelta, api)
-        var groups: [pid_t: (path: String, gpuTime: UInt64, api: String)] = [:]
+        var groups: [pid_t: (path: String, timeByAPI: [String: UInt64])] = [:]
         let parentIndex = ProcessParentIndex()
 
-        for (pid, entry) in current {
-            guard let before = previous.perPid[pid], entry.gpuTime >= before else { continue }
-            let delta = entry.gpuTime - before
-            guard delta > 0 else { continue }
-
+        for (pid, timeByAPI) in current.deltas(since: previous.clients) {
             let groupKey = processGroupKey(
                 for: pid,
                 responsiblePid: responsiblePidResolver(pid),
@@ -65,19 +88,17 @@ nonisolated final class GPUDeltaCursor: @unchecked Sendable {
             )
 
             if groups[groupKey] == nil {
-                groups[groupKey] = (path: executablePath(for: groupKey), gpuTime: 0, api: entry.api)
+                groups[groupKey] = (path: executablePath(for: groupKey), timeByAPI: [:])
             }
-            groups[groupKey]?.gpuTime += delta
-            if groups[groupKey]?.api.isEmpty == true {
-                groups[groupKey]?.api = entry.api
-            }
+            groups[groupKey]?.timeByAPI.merge(timeByAPI, uniquingKeysWith: +)
         }
 
         var result: [RawGPUProcess] = []
         result.reserveCapacity(groups.count)
 
         for (groupKey, group) in groups {
-            let usage = Double(group.gpuTime) / (elapsed * 1_000_000_000) * 100
+            let gpuTime = group.timeByAPI.values.reduce(0, +)
+            let usage = Double(gpuTime) / (elapsed * 1_000_000_000) * 100
             guard usage > 0.1 else { continue }
 
             let hostPath = group.path
@@ -88,12 +109,18 @@ nonisolated final class GPUDeltaCursor: @unchecked Sendable {
             let fallbackName = hostPath.isEmpty ? "pid \(groupKey)" : (hostPath as NSString).lastPathComponent
             guard !fallbackName.isEmpty else { continue }
 
+            let api = group.timeByAPI
+                .filter { !$0.key.isEmpty }
+                .max { lhs, rhs in
+                    lhs.value == rhs.value ? lhs.key > rhs.key : lhs.value < rhs.value
+                }?.key ?? ""
+
             result.append(RawGPUProcess(
                 pid: groupKey,
                 path: hostPath,
                 fallbackName: fallbackName,
                 gpuUsage: usage,
-                api: group.api
+                api: api
             ))
         }
 
@@ -106,21 +133,28 @@ nonisolated final class GPUDeltaCursor: @unchecked Sendable {
 /// (AGXDeviceUserClient)在 AppUsage 属性里按图形 API 记录 accumulatedGPUTime。
 /// user client 不在 service plane,IOServiceMatching 匹配不到,须从 IOAccelerator
 /// 遍历子节点。纯 IORegistry 属性读取,无 user client open,沙盒下同样可用。
-nonisolated private func gpuTimePerClientPid() -> [pid_t: (gpuTime: UInt64, api: String)] {
+nonisolated private func gpuTimePerClient() -> GPUClientSnapshot? {
     var iterator: io_iterator_t = 0
     guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iterator) == KERN_SUCCESS else {
-        return [:]
+        return nil
     }
     defer { IOObjectRelease(iterator) }
 
-    var result: [pid_t: (gpuTime: UInt64, api: String)] = [:]
+    var result: [UInt64: GPUClientTimes] = [:]
+    var observedIDs = Set<UInt64>()
+    var isComplete = true
+    var foundAccelerator = false
     while true {
         let accelerator = IOIteratorNext(iterator)
         guard accelerator != IO_OBJECT_NULL else { break }
         defer { IOObjectRelease(accelerator) }
+        foundAccelerator = true
 
         var childIterator: io_iterator_t = 0
-        guard IORegistryEntryGetChildIterator(accelerator, kIOServicePlane, &childIterator) == KERN_SUCCESS else { continue }
+        guard IORegistryEntryGetChildIterator(accelerator, kIOServicePlane, &childIterator) == KERN_SUCCESS else {
+            isComplete = false
+            continue
+        }
         defer { IOObjectRelease(childIterator) }
 
         while true {
@@ -128,36 +162,35 @@ nonisolated private func gpuTimePerClientPid() -> [pid_t: (gpuTime: UInt64, api:
             guard client != IO_OBJECT_NULL else { break }
             defer { IOObjectRelease(client) }
 
+            var id: UInt64 = 0
+            guard IORegistryEntryGetRegistryEntryID(client, &id) == KERN_SUCCESS else {
+                isComplete = false
+                continue
+            }
+            observedIDs.insert(id)
+
             var props: Unmanaged<CFMutableDictionary>?
             guard IORegistryEntryCreateCFProperties(client, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
                   let dict = props?.takeRetainedValue() as? [String: Any] else { continue }
 
             guard let creator = dict["IOUserClientCreator"] as? String,
                   creator.hasPrefix("pid "),
-                  let pid = pid_t(creator.dropFirst(4).prefix(while: { $0.isNumber })) else { continue }
+                  let pid = pid_t(creator.dropFirst(4).prefix(while: { $0.isNumber })),
+                  let usage = dict["AppUsage"] as? [[String: Any]] else { continue }
 
-            var gpuTime: UInt64 = 0
-            var api = ""
-            if let usage = dict["AppUsage"] as? [[String: Any]] {
-                for entry in usage {
-                    if let time = (entry["accumulatedGPUTime"] as? NSNumber)?.uint64Value {
-                        gpuTime += time
-                    }
-                    if let name = entry["API"] as? String {
-                        api = name
-                    }
-                }
+            var timeByAPI: [String: UInt64] = [:]
+            for entry in usage {
+                guard let time = (entry["accumulatedGPUTime"] as? NSNumber)?.uint64Value else { continue }
+                let api = entry["API"] as? String ?? ""
+                timeByAPI[api, default: 0] += time
             }
-
-            // 同一 pid 可持有多个 client,累加合并。
-            if let existing = result[pid] {
-                result[pid] = (existing.gpuTime + gpuTime, existing.api.isEmpty ? api : existing.api)
-            } else {
-                result[pid] = (gpuTime, api)
-            }
+            result[id] = GPUClientTimes(pid: pid, timeByAPI: timeByAPI)
         }
+        if IOIteratorIsValid(childIterator) == 0 { isComplete = false }
     }
-    return result
+    guard foundAccelerator else { return nil }
+    if IOIteratorIsValid(iterator) == 0 { isComplete = false }
+    return GPUClientSnapshot(counters: result, observedIDs: isComplete ? observedIDs : nil)
 }
 
 /// 用 NSRunningApplication(pid:) 为 GPU 采样结果补齐本地化名与 App 图标。

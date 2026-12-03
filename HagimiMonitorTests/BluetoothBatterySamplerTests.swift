@@ -720,26 +720,25 @@ struct BluetoothAcceptanceMatrixTests {
 /// 只在主线程执行。测试不启动采样器管线(start 会注册真实系统通知),仅从
 /// 后台线程以与生产一致的 ObjC 派发路径调用回调。
 struct BluetoothCallbackIsolationTests {
-    /// 后台线程同步派发连接 selector:进程不 trap、派发正常返回。
-    /// 回调为 private,经 NSObjectProtocol 的 responds/perform 通用入口派发,
-    /// 与 IOBluetooth 经 objc_msgSend 调用 selector 的方式同构。
     @Test("IOBluetooth 回调在后台线程派发不触发隔离 trap")
-    func connectCallbackDispatchesFromBackgroundThreadWithoutTrap() throws {
-        let sampler = BluetoothBatterySampler()
-        let object: NSObjectProtocol = sampler
-        #expect(object.responds(to: NSSelectorFromString("ioDeviceDidConnect:device:")),
-                "生产 selector 必须存在,否则 IOBluetooth 注册是空挂")
-
-        let dispatched = DispatchSemaphore(value: 0)
-        let thread = Thread {
-            // 直接 objc 派发;若回调仍带 MainActor 校验,此处 SIGTRAP 杀死测试进程。
-            sampler.perform(NSSelectorFromString("ioDeviceDidConnect:device:"), with: nil, with: nil)
-            dispatched.signal()
+    func connectCallbackDispatchesFromBackgroundThreadWithoutTrap() async throws {
+        try await confirmation("连接事件回到主线程") { delivered in
+            let observer = BluetoothConnectObserver(queue: DispatchQueue(label: "bluetooth-test")) {
+                #expect(Thread.isMainThread)
+                delivered()
+            }
+            let selector = #selector(BluetoothConnectObserver.didConnect(_:device:))
+            try #require(observer.responds(to: selector))
+            await withCheckedContinuation { dispatched in
+                let thread = Thread {
+                    observer.perform(selector, with: nil, with: nil)
+                    // 等待已经排入主队列的连接事件完成。
+                    DispatchQueue.main.async { dispatched.resume() }
+                }
+                thread.name = "io-bluetooth-coordination-queue"
+                thread.start()
+            }
         }
-        thread.name = "io-bluetooth-coordination-queue"
-        thread.start()
-        #expect(dispatched.wait(timeout: .now() + 5) == .success,
-                "回调派发必须返回;隔离 trap 会直接杀死进程,信号量永不触发")
     }
 
     /// 断开回调同样从后台线程派发不 trap。

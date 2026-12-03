@@ -3,17 +3,31 @@ import Foundation
 /// 菜单栏主状态项的悬停摘要与 VoiceOver 无障碍文本模型。
 /// 保持纯值语义，只在悬停触发或状态项变化时按需格式化，避免秒级采样期间做多余的字符串拼接。
 nonisolated struct MenuBarStatusSummary: Equatable, Sendable {
-    let combinedLoad: Double
+    let roundedCombined: Int
+    let roundedCPU: Int
+    let roundedGPU: Int
     let coreLevel: MenuBarCoreLevel
-    let cpuUsage: Double
-    let gpuUsage: Double
     let memoryPressure: MemoryPressureLevel
     let showsAlert: Bool
     let showsHUDBadge: Bool
 
-    var roundedCombined: Int { Self.clampedRoundedPercentage(combinedLoad) }
-    var roundedCPU: Int { Self.clampedRoundedPercentage(cpuUsage) }
-    var roundedGPU: Int { Self.clampedRoundedPercentage(gpuUsage) }
+    init(
+        combinedLoad: Double,
+        coreLevel: MenuBarCoreLevel,
+        cpuUsage: Double,
+        gpuUsage: Double,
+        memoryPressure: MemoryPressureLevel,
+        showsAlert: Bool,
+        showsHUDBadge: Bool
+    ) {
+        roundedCombined = Self.clampedRoundedPercentage(combinedLoad)
+        roundedCPU = Self.clampedRoundedPercentage(cpuUsage)
+        roundedGPU = Self.clampedRoundedPercentage(gpuUsage)
+        self.coreLevel = coreLevel
+        self.memoryPressure = memoryPressure
+        self.showsAlert = showsAlert
+        self.showsHUDBadge = showsHUDBadge
+    }
 
     var tooltipText: String {
         var lines = [

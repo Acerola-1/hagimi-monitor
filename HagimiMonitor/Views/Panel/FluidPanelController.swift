@@ -10,6 +10,7 @@ nonisolated private final class PanelCleanupBox: @unchecked Sendable {
     private var localEventMonitor: Any?
     private var globalEventMonitor: Any?
     private var statusItem: NSStatusItem?
+    private var cleanupAction: (@MainActor () -> Void)?
 
     func setAutoTestTimer(_ timer: Timer?) {
         autoTestTimer = timer
@@ -29,14 +30,22 @@ nonisolated private final class PanelCleanupBox: @unchecked Sendable {
         statusItem = item
     }
 
+    func setCleanupAction(_ action: @escaping @MainActor () -> Void) {
+        cleanupAction = action
+    }
+
     deinit {
         let timer = autoTestTimer
         let frameProbe = frameProbeTimer
         let local = localEventMonitor
         let global = globalEventMonitor
         let item = statusItem
+        let action = cleanupAction
 
         if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                action?()
+            }
             timer?.invalidate()
             frameProbe?.cancel()
             if let local { NSEvent.removeMonitor(local) }
@@ -44,6 +53,9 @@ nonisolated private final class PanelCleanupBox: @unchecked Sendable {
             if let item { NSStatusBar.system.removeStatusItem(item) }
         } else {
             DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    action?()
+                }
                 timer?.invalidate()
                 frameProbe?.cancel()
                 if let local { NSEvent.removeMonitor(local) }
@@ -132,12 +144,314 @@ struct FluidPanelDismissalDecision: Equatable, Sendable {
 /// 菜单栏状态项悬停提示的显示决策：仅在关联面板完全收起时允许显示悬停摘要，
 /// 面板打开、首帧几何准备或淡出收起期间一律抑制，避免打开面板后仍弹出冗余提示。
 nonisolated enum FluidPanelStatusItemToolTipPolicy {
+    /// 主菜单栏图标悬停防抖时长：保留极短防抖避免光标划过菜单栏时误闪，
+    /// 同时避开系统原生 Tooltip 约 1–2 秒的等待时间。
+    static let hoverDebounceDelay: TimeInterval = 0.1
+
     static func shouldShow(
         panelIsVisible: Bool,
         awaitingGeometry: Bool,
         dismissalInProgress: Bool
     ) -> Bool {
         !panelIsVisible && !awaitingGeometry && !dismissalInProgress
+    }
+}
+
+/// 菜单栏主图标悬停提示浮窗的纯几何定位：贴在菜单栏图标正下方，并夹紧于屏幕可视区内。
+nonisolated enum StatusItemHoverTooltipGeometry {
+    static let verticalGap: CGFloat = 6
+    static let screenMargin: CGFloat = 6
+
+    static func frame(
+        tipSize: CGSize,
+        anchorRect: CGRect,
+        screenFrame: CGRect?
+    ) -> CGRect {
+        var originX = anchorRect.minX
+        var originY = anchorRect.minY - tipSize.height - verticalGap
+
+        if let screenFrame {
+            let minX = screenFrame.minX + screenMargin
+            let maxX = max(minX, screenFrame.maxX - tipSize.width - screenMargin)
+            originX = min(max(originX, minX), maxX)
+
+            let minY = screenFrame.minY + screenMargin
+            let maxY = max(minY, screenFrame.maxY - tipSize.height - screenMargin)
+            originY = min(max(originY, minY), maxY)
+        }
+
+        return CGRect(origin: CGPoint(x: originX.rounded(), y: originY.rounded()), size: tipSize)
+    }
+}
+
+/// 主菜单栏状态项的轻量悬停提示控制器：使用 AppKit 原生 `.toolTip` 材质与系统提示字体，
+/// 仅接管主监控图标的触发防抖，不修改应用级 `NSInitialToolTipDelay`，避免波及其他控件。
+@MainActor
+final class StatusItemHoverTooltipController {
+    private final class TrackingOwner: NSResponder {
+        weak var controller: StatusItemHoverTooltipController?
+
+        override func mouseEntered(with event: NSEvent) {
+            controller?.handleMouseEntered(event: event)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            controller?.handleMouseExited()
+        }
+    }
+
+    private weak var statusItem: NSStatusItem?
+    private weak var button: NSStatusBarButton?
+    private let textProvider: @MainActor () -> String
+    private let hoverDelay: TimeInterval
+
+    private let trackingOwner = TrackingOwner()
+    private var trackingArea: NSTrackingArea?
+    private var pendingShowWorkItem: DispatchWorkItem?
+    private var tipPanel: NSPanel?
+    private var activeAnchorRect: CGRect?
+    private weak var hoveredWindow: NSWindow?
+    private var activeGlobalMonitor: Any?
+    private var menuTrackingObserver: NSObjectProtocol?
+    private var isEnabled = true
+
+    init(
+        statusItem: NSStatusItem,
+        button: NSStatusBarButton,
+        hoverDelay: TimeInterval = FluidPanelStatusItemToolTipPolicy.hoverDebounceDelay,
+        textProvider: @escaping @MainActor () -> String
+    ) {
+        self.statusItem = statusItem
+        self.button = button
+        self.hoverDelay = hoverDelay
+        self.textProvider = textProvider
+
+        trackingOwner.controller = self
+        installTrackingArea(on: button)
+        menuTrackingObserver = DistributedNotificationCenter.default().addObserver(
+            forName: .beginMenuTracking,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.cancelAndHide()
+            }
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        isEnabled = enabled
+        if !enabled {
+            cancelAndHide()
+        }
+    }
+
+    func cancelAndHide() {
+        pendingShowWorkItem?.cancel()
+        pendingShowWorkItem = nil
+        hoveredWindow = nil
+        activeAnchorRect = nil
+        removeActiveGlobalMonitor()
+        tipPanel?.orderOut(nil)
+    }
+
+    func invalidate() {
+        cancelAndHide()
+        if let trackingArea, let button {
+            button.removeTrackingArea(trackingArea)
+        }
+        trackingArea = nil
+        if let menuTrackingObserver {
+            DistributedNotificationCenter.default().removeObserver(menuTrackingObserver)
+            self.menuTrackingObserver = nil
+        }
+        trackingOwner.controller = nil
+    }
+
+    private func installTrackingArea(on button: NSStatusBarButton) {
+        // 直接挂在 button 上且使用 `.inVisibleRect`，不添加子视图以免影响多屏状态项自动变淡，
+        // 同时在状态项宽度变化时自动覆盖完整可见热区。
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
+            owner: trackingOwner,
+            userInfo: nil
+        )
+        button.addTrackingArea(area)
+        trackingArea = area
+    }
+
+    private func handleMouseEntered(event: NSEvent) {
+        guard isEnabled,
+              statusItem?.isVisible == true,
+              NSEvent.pressedMouseButtons == 0 else {
+            cancelAndHide()
+            return
+        }
+        hoveredWindow = event.window ?? button?.window
+        if tipPanel?.isVisible == true {
+            return
+        }
+        scheduleShow()
+    }
+
+    private func handleMouseExited() {
+        cancelAndHide()
+    }
+
+    private func scheduleShow() {
+        pendingShowWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.pendingShowWorkItem = nil
+                self.showIfEligible()
+            }
+        }
+        pendingShowWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + hoverDelay, execute: workItem)
+    }
+
+    private func showIfEligible() {
+        guard isEnabled,
+              statusItem?.isVisible == true,
+              NSEvent.pressedMouseButtons == 0,
+              let anchor = currentAnchorContext() else {
+            cancelAndHide()
+            return
+        }
+
+        let mouseLocation = NSEvent.mouseLocation
+        guard anchor.rect.contains(mouseLocation) else {
+            cancelAndHide()
+            return
+        }
+
+        let text = textProvider()
+        guard !text.isEmpty else {
+            cancelAndHide()
+            return
+        }
+
+        presentPanel(text: text, anchorRect: anchor.rect, screen: anchor.screen)
+    }
+
+    private func currentAnchorContext() -> (rect: CGRect, screen: NSScreen?)? {
+        guard let button else { return nil }
+        let targetWindow = hoveredWindow ?? button.window
+        guard let targetWindow, targetWindow.isVisible else { return nil }
+
+        let rect: CGRect
+        if targetWindow === button.window {
+            rect = targetWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        } else {
+            rect = targetWindow.frame
+        }
+        guard !rect.isEmpty else { return nil }
+        return (rect, targetWindow.screen ?? NSScreen.main)
+    }
+
+    private func presentPanel(text: String, anchorRect: CGRect, screen: NSScreen?) {
+        let panel = tipPanel ?? makePanel()
+        tipPanel = panel
+
+        guard let effect = panel.contentView as? NSVisualEffectView,
+              let label = effect.subviews.first as? NSTextField else { return }
+
+        let appearance = NSApp.effectiveAppearance
+        panel.appearance = appearance
+        effect.appearance = appearance
+
+        label.stringValue = text
+        label.sizeToFit()
+
+        // NSTextField(labelWithString:) 自带约 2pt 水平内边距，配合 5pt×3pt 留白与 5pt 圆角，
+        // 与 macOS 原生 NSToolTipPanel 的尺寸、内边距及 NSVisualEffectView(.toolTip) 原生边缘一致。
+        let horizontalPadding: CGFloat = 5
+        let verticalPadding: CGFloat = 3
+        let tipSize = CGSize(
+            width: ceil(label.frame.width) + horizontalPadding * 2,
+            height: ceil(label.frame.height) + verticalPadding * 2
+        )
+        label.setFrameOrigin(NSPoint(x: horizontalPadding, y: verticalPadding))
+        effect.frame = NSRect(origin: .zero, size: tipSize)
+
+        let frame = StatusItemHoverTooltipGeometry.frame(
+            tipSize: tipSize,
+            anchorRect: anchorRect,
+            screenFrame: screen?.visibleFrame
+        )
+        panel.setFrame(frame, display: true)
+        panel.orderFrontRegardless()
+        activeAnchorRect = anchorRect
+        installActiveGlobalMonitor()
+    }
+
+    private func makePanel() -> NSPanel {
+        let panel = NSPanel(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+
+        // 不额外叠画 layer.borderWidth：NSVisualEffectView(.toolTip) 本身已绘制系统原生边缘，
+        // 叠加自定义 border 会在原生边缘外再叠出一圈亮边。
+        let effect = NSVisualEffectView(frame: .zero)
+        effect.material = .toolTip
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 5
+        effect.layer?.cornerCurve = .continuous
+        effect.layer?.masksToBounds = true
+
+        let label = NSTextField(labelWithString: "")
+        label.maximumNumberOfLines = 0
+        label.usesSingleLineMode = false
+        label.lineBreakMode = .byClipping
+        label.font = NSFont.toolTipsFont(ofSize: 0)
+        label.textColor = .labelColor
+        label.setAccessibilityElement(false)
+        effect.addSubview(label)
+
+        panel.contentView = effect
+        return panel
+    }
+
+    private func installActiveGlobalMonitor() {
+        guard activeGlobalMonitor == nil else { return }
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        activeGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if event.type != .mouseMoved {
+                    self.cancelAndHide()
+                    return
+                }
+                guard let anchorRect = self.activeAnchorRect,
+                      anchorRect.contains(NSEvent.mouseLocation) else {
+                    self.cancelAndHide()
+                    return
+                }
+            }
+        }
+    }
+
+    private func removeActiveGlobalMonitor() {
+        if let activeGlobalMonitor {
+            NSEvent.removeMonitor(activeGlobalMonitor)
+            self.activeGlobalMonitor = nil
+        }
     }
 }
 
@@ -182,9 +496,8 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     /// 几乎每秒都变),但格式化后的菜单栏指标文本往往不变;文字/外观/布局/scale/徽章
     /// 全等时据此跳过 ImageRenderer 快照,消除「指标模式每秒重绘」这一常驻 CPU 热点。
     private var lastMetricsRenderKey: MenuBarMetricsRenderKey?
-    private var statusToolTipTag: NSView.ToolTipTag?
-    private var statusToolTipRect: NSRect?
-    private var lastAccessibilityValue: String?
+    private var statusHoverTooltipController: StatusItemHoverTooltipController?
+    private var lastAccessibilitySummary: MenuBarStatusSummary?
 
     private var shouldShowStatusItemToolTip: Bool {
         FluidPanelStatusItemToolTipPolicy.shouldShow(
@@ -388,6 +701,17 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         button.setAccessibilityTitle("HagimiMonitor")
 
         refreshStatusItemImage()
+        let hoverController = StatusItemHoverTooltipController(
+            statusItem: statusItem,
+            button: button
+        ) { [weak self] in
+            guard let self, self.shouldShowStatusItemToolTip else { return "" }
+            return self.currentStatusItemTooltipText()
+        }
+        statusHoverTooltipController = hoverController
+        cleanupBox.setCleanupAction {
+            hoverController.invalidate()
+        }
         refreshStatusItemToolTip()
         store.loadAnimator.setAnimationEnabled(store.settings.menuBarDisplayMode == .ring)
 
@@ -450,6 +774,14 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
             .sink { [weak self] _ in self?.refreshStatusItemImage() }
             .store(in: &cancellables)
 
+        NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.lastAccessibilitySummary = nil
+                self?.refreshStatusItemImage()
+            }
+            .store(in: &cancellables)
+
         // 系统「增强对比度」等辅助显示设置变更时立即重刷，保证菜单栏图标同步响应。
         NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
@@ -497,13 +829,16 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
             )
             switch route {
             case .legacyToggle:
+                self.statusHoverTooltipController?.cancelAndHide()
                 self.handleStatusItemLeftClick(event)
                 return nil
             case .contextMenu:
+                self.statusHoverTooltipController?.cancelAndHide()
                 self.dismissPanel(source: .userAction)
                 self.showStatusItemContextMenu(for: button, event: event)
                 return nil
             case .systemExpandedInterface, .commandDrag:
+                self.statusHoverTooltipController?.cancelAndHide()
                 return event
             }
         }
@@ -618,7 +953,10 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
 
     /// 开关关闭时同步停止本窗口的显示和回读，保留位置与预热内容供再次打开。
     func setMenuBarEntryEnabled(_ enabled: Bool) {
-        if !enabled { dismissPanel(animated: false) }
+        if !enabled {
+            statusHoverTooltipController?.cancelAndHide()
+            dismissPanel(animated: false)
+        }
         statusItem.isVisible = enabled
     }
 
@@ -1054,13 +1392,12 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         refreshStatusItemToolTip()
     }
 
-    /// 同步状态项悬停提示：面板打开或过渡期间移除系统 Tooltip 区域，避免在已展开面板上方
-    /// 继续弹出重复摘要；面板完全收起后按惰性 `NSViewToolTipOwner` 恢复注册，不增加采样期分配。
+    /// 同步状态项悬停提示：面板打开或过渡期间抑制悬停摘要，面板完全收起后恢复。
+    /// 主监控图标使用独立的极短防抖悬停浮窗，显示器控制入口保持原生 `button.toolTip`。
     private func refreshStatusItemToolTip() {
-        guard let button = statusItem.button else { return }
-
         #if DISPLAY_CONTROL
         if contentScope == .displayControls {
+            guard let button = statusItem.button else { return }
             let target = shouldShowStatusItemToolTip ? String(localized: "display.controls.title") : nil
             if button.toolTip != target {
                 button.toolTip = target
@@ -1070,27 +1407,17 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         #endif
 
         guard contentScope == .systemMonitor else { return }
+        statusHoverTooltipController?.setEnabled(shouldShowStatusItemToolTip)
+    }
 
-        guard shouldShowStatusItemToolTip else {
-            if let tag = statusToolTipTag {
-                button.removeToolTip(tag)
-                statusToolTipTag = nil
-            }
-            statusToolTipRect = nil
-            return
-        }
-
-        let width = max(button.bounds.width, statusItem.length > 0 ? statusItem.length : 25)
-        let height = max(button.bounds.height, NSStatusBar.system.thickness)
-        let rect = NSRect(x: 0, y: 0, width: width, height: height)
-        if statusToolTipTag != nil, statusToolTipRect == rect {
-            return
-        }
-        if let tag = statusToolTipTag {
-            button.removeToolTip(tag)
-        }
-        statusToolTipTag = button.addToolTip(rect, owner: self, userData: nil)
-        statusToolTipRect = rect
+    private func currentStatusItemTooltipText() -> String {
+        let coreLevel: MenuBarCoreLevel = store.settings.menuBarDisplayMode == .ring
+            ? store.loadAnimator.displayedCoreLevel
+            : MenuBarCoreLevel.normal.updated(for: store.combinedComputeLoad)
+        return makeStatusSummary(
+            displayedLoad: store.combinedComputeLoad,
+            coreLevel: coreLevel
+        ).tooltipText
     }
 
     private func updateStatusItemAccessibilityValue(
@@ -1105,10 +1432,9 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
             showsAlert: showsAlert,
             showsHUDBadge: showsHUDBadge
         )
-        let value = summary.accessibilityValue
-        guard value != lastAccessibilityValue else { return }
-        lastAccessibilityValue = value
-        statusItem.button?.setAccessibilityValue(value)
+        guard summary != lastAccessibilitySummary else { return }
+        lastAccessibilitySummary = summary
+        statusItem.button?.setAccessibilityValue(summary.accessibilityValue)
     }
 
     private func makeStatusSummary(
@@ -1274,22 +1600,4 @@ extension FluidPanelController: PanelWindowSubmissionAdapter {
     }
     func currentScreen() -> NSScreen? { NativePanelMotionMode.testScreen ?? statusItem.button?.window?.screen ?? panel.screen }
     func completePresentationLayout() { hostingView?.layoutSubtreeIfNeeded() }
-}
-
-extension FluidPanelController: NSViewToolTipOwner {
-    func view(
-        _ view: NSView,
-        stringForToolTip tag: NSView.ToolTipTag,
-        point: NSPoint,
-        userData data: UnsafeMutableRawPointer?
-    ) -> String {
-        guard shouldShowStatusItemToolTip else { return "" }
-        let coreLevel: MenuBarCoreLevel = store.settings.menuBarDisplayMode == .ring
-            ? store.loadAnimator.displayedCoreLevel
-            : MenuBarCoreLevel.normal.updated(for: store.combinedComputeLoad)
-        return makeStatusSummary(
-            displayedLoad: store.combinedComputeLoad,
-            coreLevel: coreLevel
-        ).tooltipText
-    }
 }

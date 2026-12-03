@@ -5,6 +5,23 @@ import Testing
 @Suite("Menu bar status summary & appearance")
 struct MenuBarStatusSummaryTests {
 
+    @Test("摘要只在播报的百分比、压力或徽章变化时判为不同")
+    func equalityUsesPresentedValues() {
+        func summary(_ load: Double, pressure: MemoryPressureLevel = .normal,
+                     alert: Bool = false, hud: Bool = false) -> MenuBarStatusSummary {
+            MenuBarStatusSummary(
+                combinedLoad: load, coreLevel: .normal, cpuUsage: load, gpuUsage: load,
+                memoryPressure: pressure, showsAlert: alert, showsHUDBadge: hud
+            )
+        }
+
+        #expect(summary(24.6) == summary(25.4))
+        #expect(summary(25.4) != summary(25.5))
+        #expect(summary(25.4) != summary(25.4, pressure: .warning))
+        #expect(summary(25.4) != summary(25.4, alert: true))
+        #expect(summary(25.4) != summary(25.4, hud: true))
+    }
+
     @Test("Tooltip and accessibility value include rounded percentages, core level, and memory pressure")
     func formatsCombinedAndSubsystemBreakdown() {
         let normal = MenuBarStatusSummary(
@@ -147,5 +164,41 @@ struct MenuBarStatusSummaryTests {
             awaitingGeometry: false,
             dismissalInProgress: true
         ))
+    }
+
+    @Test("Status item hover tooltip uses a short debounce and clamps inside screen visible frame")
+    func statusItemHoverTooltipDebounceAndGeometry() {
+        #expect(FluidPanelStatusItemToolTipPolicy.hoverDebounceDelay > 0)
+        #expect(FluidPanelStatusItemToolTipPolicy.hoverDebounceDelay <= 0.2)
+
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+        let tipSize = CGSize(width: 220, height: 40)
+
+        let middleAnchor = CGRect(x: 900, y: 875, width: 25, height: 25)
+        let middleFrame = StatusItemHoverTooltipGeometry.frame(
+            tipSize: tipSize,
+            anchorRect: middleAnchor,
+            screenFrame: screen
+        )
+        #expect(middleFrame.origin.x == 900)
+        #expect(middleFrame.maxY == middleAnchor.minY - StatusItemHoverTooltipGeometry.verticalGap)
+        #expect(middleFrame.size == tipSize)
+
+        let rightEdgeAnchor = CGRect(x: 1405, y: 875, width: 25, height: 25)
+        let rightFrame = StatusItemHoverTooltipGeometry.frame(
+            tipSize: tipSize,
+            anchorRect: rightEdgeAnchor,
+            screenFrame: screen
+        )
+        #expect(rightFrame.maxX == screen.maxX - StatusItemHoverTooltipGeometry.screenMargin)
+        #expect(rightFrame.maxY == rightEdgeAnchor.minY - StatusItemHoverTooltipGeometry.verticalGap)
+
+        let leftEdgeAnchor = CGRect(x: 0, y: 875, width: 25, height: 25)
+        let leftFrame = StatusItemHoverTooltipGeometry.frame(
+            tipSize: tipSize,
+            anchorRect: leftEdgeAnchor,
+            screenFrame: screen
+        )
+        #expect(leftFrame.minX == screen.minX + StatusItemHoverTooltipGeometry.screenMargin)
     }
 }

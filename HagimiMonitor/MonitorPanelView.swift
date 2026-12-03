@@ -1360,7 +1360,8 @@ struct CPUCoresDetail: View {
     private func coreRing(for core: CPUCoreLoad) -> some View {
         let value = "\(Int(core.usage.rounded()))%"
         let isHovered = hoveredCore == core.index
-        return CoreLoadRing(usage: core.usage, tint: tint(for: core.kind), track: theme.palette.cpuCoreTrack)
+        return CoreLoadRing(usage: core.usage, tint: tint(for: core.kind), track: theme.palette.cpuCoreTrack,
+                            animatesUsage: isEnabled)
             .scaleEffect(isHovered ? 1.12 : 1.0)
             .animation(.easeOut(duration: 0.12), value: isHovered)
             .contentShape(Rectangle())
@@ -1604,12 +1605,12 @@ private struct CoreRingFlowLayout: Layout {
     }
 }
 
-/// 单核负载环:空闲轨道 + 类别色占用弧。弧线随采样帧短促缓动过渡,
-/// 无持续动画。
+/// 单核负载环在明细展开时随采样帧短促缓动，收起时仍接收最新读数供下次显示。
 private struct CoreLoadRing: View {
     let usage: Double
     let tint: Color
     let track: Color
+    let animatesUsage: Bool
 
     var body: some View {
         ZStack {
@@ -1623,7 +1624,7 @@ private struct CoreLoadRing: View {
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: CPUCoreRingMetrics.diameter, height: CPUCoreRingMetrics.diameter)
-        .animation(.easeOut(duration: 0.3), value: usage)
+        .animation(animatesUsage ? .easeOut(duration: 0.3) : nil, value: usage)
     }
 }
 
@@ -3019,7 +3020,7 @@ nonisolated enum ProcessRankingFreeze {
         id: (Item) -> pid_t,
         mergeLive: (_ existing: Item, _ updated: Item) -> Item
     ) -> [Item] {
-        guard let frozen else { return live }
+        guard let frozen, !frozen.isEmpty else { return live }
         var byPID: [pid_t: Item] = [:]
         for item in live {
             let pid = id(item)
@@ -3090,7 +3091,7 @@ private struct TopProcessList: View {
 
     private func syncFreezeState() {
         if isInteractionFrozen {
-            if frozenRows == nil {
+            if frozenRows == nil, !rows.isEmpty {
                 frozenRows = rows
             }
         } else {
@@ -3170,6 +3171,9 @@ private struct TopProcessList: View {
             .contentShape(Rectangle())
             .onHover { hovering in
                 isListHovering = hovering
+                syncFreezeState()
+            }
+            .onChange(of: rows.isEmpty) { _, _ in
                 syncFreezeState()
             }
             .animation(.easeInOut(duration: 0.2), value: visibleRows.count)
@@ -3406,7 +3410,7 @@ private struct FrozenTrafficProcessList: View {
 
     private func syncFreezeState() {
         if isInteractionFrozen {
-            if frozenRows == nil {
+            if frozenRows == nil, !rows.isEmpty {
                 frozenRows = rows
             }
         } else {
@@ -3440,6 +3444,9 @@ private struct FrozenTrafficProcessList: View {
             .contentShape(Rectangle())
             .onHover { hovering in
                 isListHovering = hovering
+                syncFreezeState()
+            }
+            .onChange(of: rows.isEmpty) { _, _ in
                 syncFreezeState()
             }
             .animation(.easeInOut(duration: 0.2), value: visibleRows.count)

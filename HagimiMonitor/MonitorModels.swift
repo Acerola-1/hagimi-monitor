@@ -526,38 +526,6 @@ nonisolated enum MonitorMetricKey: Sendable {
     static let batteryUnavailable = "battery-unavailable"
 }
 
-/// 线程安全的进程采样暂存器，用于在后台采样队列和主线程分发之间暂存结果。
-/// 安全不变式：通过内部 NSLock 保证多条采样队列并发写入与主线程统一读取的互斥访问。
-nonisolated private final class ProcessSampleCollector: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _memoryProcesses: [TopMemoryProcess]?
-    private var _cpuProcesses: [TopCPUProcess]?
-    private var _gpuProcesses: [TopGPUProcess]?
-    private var _diskProcesses: [TopDiskProcess]?
-    private var _networkProcesses: [TopNetworkProcess]?
-
-    var memoryProcesses: [TopMemoryProcess]? {
-        get { lock.lock(); defer { lock.unlock() }; return _memoryProcesses }
-        set { lock.lock(); defer { lock.unlock() }; _memoryProcesses = newValue }
-    }
-    var cpuProcesses: [TopCPUProcess]? {
-        get { lock.lock(); defer { lock.unlock() }; return _cpuProcesses }
-        set { lock.lock(); defer { lock.unlock() }; _cpuProcesses = newValue }
-    }
-    var gpuProcesses: [TopGPUProcess]? {
-        get { lock.lock(); defer { lock.unlock() }; return _gpuProcesses }
-        set { lock.lock(); defer { lock.unlock() }; _gpuProcesses = newValue }
-    }
-    var diskProcesses: [TopDiskProcess]? {
-        get { lock.lock(); defer { lock.unlock() }; return _diskProcesses }
-        set { lock.lock(); defer { lock.unlock() }; _diskProcesses = newValue }
-    }
-    var networkProcesses: [TopNetworkProcess]? {
-        get { lock.lock(); defer { lock.unlock() }; return _networkProcesses }
-        set { lock.lock(); defer { lock.unlock() }; _networkProcesses = newValue }
-    }
-}
-
 final class MonitorStore: ObservableObject {
     let settings: MonitorSettings
     #if DISPLAY_CONTROL
@@ -656,6 +624,10 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
     private let sampler = SystemMonitorSampler()
     private let samplingQueue = DispatchQueue(label: "com.acerola.hagimi-monitor.sampling", qos: .utility)
     private let procSampleQueue = DispatchQueue(label: "com.acerola.hagimi-monitor.proc-sample", qos: .utility)
+    // 面板首屏的 CPU、GPU 各有一条串行队列，避免 ps、统计或其他排行延迟出数。
+    private let panelCPUQueue = DispatchQueue(label: "com.acerola.hagimi-monitor.panel-cpu", qos: .utility)
+    private let panelGPUQueue = DispatchQueue(label: "com.acerola.hagimi-monitor.panel-gpu", qos: .utility)
+    private var processSamplesInFlight = Set<MonitorKind>()
     /// nettop 单次实测数十~数百毫秒,单独一条串行队列,避免阻塞磁盘/GPU 等
     /// 毫秒级快照的出数。无锁前提:队列上的每个游标快照只被这一条队列读写。
     private let nettopQueue = DispatchQueue(label: "com.acerola.hagimi-monitor.nettop-sample", qos: .utility)
@@ -717,15 +689,25 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.refreshAllProcessesIfNeeded()
+                self?.refreshProcesses(for: [.memory])
             }
             .store(in: &cancellables)
 
         settings.$cpuShowSystemProcesses
             .dropFirst()
+            .merge(with: settings.$showCPUProcesses.dropFirst())
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.refreshAllProcessesIfNeeded()
+                self?.refreshProcesses(for: [.cpu])
+            }
+            .store(in: &cancellables)
+
+        settings.$gpuShowSystemProcesses
+            .dropFirst()
+            .merge(with: settings.$showGPUProcesses.dropFirst())
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshProcesses(for: [.gpu])
             }
             .store(in: &cancellables)
 
@@ -733,7 +715,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.refreshAllProcessesIfNeeded()
+                self?.refreshProcesses(for: [.storage])
             }
             .store(in: &cancellables)
 
@@ -741,7 +723,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.refreshAllProcessesIfNeeded()
+                self?.refreshProcesses(for: [.network])
             }
             .store(in: &cancellables)
 
@@ -837,7 +819,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
     // MARK: - 统计进程采样
 
     /// 统计专用 TOP 应用采样定时器(面板无关常驻):60s 一次、始终包含系统进程,
-    /// 结果交 StatisticsRecorder 聚合落 SwiftData。与面板进程采样共用同一条串行队列;
+    /// 结果交 StatisticsRecorder 聚合落 SwiftData。与面板内存/磁盘采样共用串行队列;
     /// 增量类目(磁盘/网络/GPU 与沙盒 CPU)各走独立游标,保证 60s 统计窗口不被面板 2s 采样截断。
     /// 随「数据统计」开关启停:关闭时不做进程采样,也不积累分钟累加器。
     private var statsProcTimer: AnyCancellable?
@@ -848,13 +830,13 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
     // 文件级全局实例,多个 store 实例(测试里很常见)会并发改写同一份差分状态,
     // 实测表现为在状态写回处释放已释放对象的 SIGSEGV 与 `UInt64(±inf)` trap。
     // 收归实例所有后,同一 store 内的所有采样都跑在它自己的串行队列上,天然串行。
-    private let panelGPUCursor = GPUDeltaCursor()
+    private var panelGPUCursor = GPUDeltaCursor()
     private let panelDiskCursor = DiskSnapshotCursor()
     private let panelNetworkCursor = NetworkDeltaCursor()
     #if !DIRECT_DISTRIBUTION
     // 直连版的 CPU TOP 走 ps 通道(`sampleTopCPUViaPS`),没有差分游标;
     // `CPUDeltaCursor` 本身也只在非直连渠道编译。
-    private let panelCPUCursor = CPUDeltaCursor()
+    private var panelCPUCursor = CPUDeltaCursor()
     #endif
     #if DIRECT_DISTRIBUTION
     private let statsNetworkCursor = NetworkDeltaCursor()
@@ -922,10 +904,10 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             // 直连版 CPU 来自 ps,无基线,不与面板游标共享状态。
             let cpu = enrichCPU(sampleTopCPUViaPS(limit: 12, includeSystemProcesses: true))
             #else
-            let cpu = enrichCPU(cpuCursor.sample(limit: 12, includeSystemProcesses: true))
+            let cpu = enrichCPU(cpuCursor.sample(limit: 12, includeSystemProcesses: true) ?? [])
             #endif
             let memory = enrich(sampleTopMemoryProcesses(limit: 12, includeSystemProcesses: true))
-            let gpu = enrichGPU(gpuCursor.sample(limit: 12, includeSystemProcesses: true))
+            let gpu = enrichGPU(gpuCursor.sample(limit: 12, includeSystemProcesses: true) ?? [])
             #if DIRECT_DISTRIBUTION
             let disk = enrichDisk(diskCursor.sampleTopDiskProcesses(includeSystemProcesses: true))
             #else
@@ -1013,6 +995,11 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             expansionAnimationDeadline = .distantPast
             panelPublications.resume()
             stopProcSampleTimer()
+            // 新一轮的占用率只计算面板可见期间的活动。
+            panelGPUCursor = GPUDeltaCursor()
+            #if !DIRECT_DISTRIBUTION
+            panelCPUCursor = CPUDeltaCursor()
+            #endif
             clearProcesses()
         }
         syncIdleProbeGating()
@@ -1124,127 +1111,105 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
         refreshProcesses(for: enabledProcessKinds())
     }
 
-    /// 对指定类目采样(仅限其中设置已开启的列表)。快速采样(磁盘/GPU/CPU/内存)
-    /// 在 procSampleQueue、nettop 在 nettopQueue 各自串行执行(串行是各游标
-    /// 快照无锁安全的前提),全部完成后回主线程更新 @Published 属性——命中
-    /// 展开/收起动画窗口时推迟到弹簧收尾(见 deferUntilExpansionSettles)。
-    private func refreshProcesses(
-        for kinds: Set<MonitorKind>
-    ) {
+    private func refreshProcesses(for kinds: Set<MonitorKind>, allowsBaselineRetry: Bool = true) {
         guard !visiblePanelKinds.isEmpty else { return }
-        let generation = processSampleGeneration
-        let enabled = enabledProcessKinds()
-
-        let active = Self.activeProcessKinds(expanded: kinds, enabled: enabled)
-        guard !active.isEmpty else { return }
-
-        let memoryIncludeSystem = settings.memoryShowSystemProcesses
-        let cpuIncludeSystem = settings.cpuShowSystemProcesses
-        let gpuIncludeSystem = settings.gpuShowSystemProcesses
-        let diskIncludeSystem = settings.diskShowSystemProcesses
-        let networkIncludeSystem = settings.networkShowSystemProcesses
-
-        let group = DispatchGroup()
-        let collector = ProcessSampleCollector()
-        #if !DIRECT_DISTRIBUTION
-        let cpuCursor = panelCPUCursor
-        #endif
-        let gpuCursor = panelGPUCursor
-        let diskCursor = panelDiskCursor
-        let networkCursor = panelNetworkCursor
-
-        // 采样设置里已开启的列表(不论是否展开)。注意:增量类目(磁盘/网络/GPU
-        // 与沙盒 CPU)的 TOP 采样各自维护差分快照计算增量,快照按消费方分离为游标、每消费方各持
-        // 一个实例(面板 panel*Cursor / 统计 stats*Cursor,磁盘为 DiskSnapshotCursor;
-        // 沙盒 CPU 为 CPUDeltaCursor;网络/GPU 为 NetworkDeltaCursor/GPUDeltaCursor),
-        // 其线程安全依赖「每份快照只被固定一条串行队列读写」——CPU/磁盘/GPU 在
-        // procSampleQueue、网络在 nettopQueue,并发化任一条会引入难复现的数据竞争。
-        if active.contains(.memory) {
-            group.enter()
-            procSampleQueue.async {
-                let raw = sampleTopMemoryProcesses(includeSystemProcesses: memoryIncludeSystem)
-                // enrich 使用 NSRunningApplication(pid:) 初始化,只读属性,后台线程安全。
-                collector.memoryProcesses = enrich(raw)
-                group.leave()
-            }
-        }
+        let active = Self.activeProcessKinds(expanded: kinds, enabled: enabledProcessKinds())
 
         if active.contains(.cpu) {
-            group.enter()
-            procSampleQueue.async {
-                #if DIRECT_DISTRIBUTION
-                let raw = sampleTopCPUViaPS(limit: 5, includeSystemProcesses: cpuIncludeSystem)
-                #else
-                let raw = cpuCursor.sample(limit: 5, includeSystemProcesses: cpuIncludeSystem)
-                #endif
-                collector.cpuProcesses = enrichCPU(raw)
-                group.leave()
-            }
+            #if DIRECT_DISTRIBUTION
+            samplePanelProcesses(
+                .cpu, on: panelCPUQueue, includeSystem: \.cpuShowSystemProcesses, result: \.topCPUProcesses
+            ) { enrichCPU(sampleTopCPUViaPS(limit: 5, includeSystemProcesses: $0)) }
+            #else
+            let cursor = panelCPUCursor
+            samplePanelProcesses(
+                .cpu, on: panelCPUQueue, includeSystem: \.cpuShowSystemProcesses, result: \.topCPUProcesses,
+                baselineDelay: allowsBaselineRetry ? .milliseconds(200) : nil
+            ) { cursor.sample(limit: 5, includeSystemProcesses: $0).map(enrichCPU) }
+            #endif
         }
 
         if active.contains(.gpu) {
-            group.enter()
-            procSampleQueue.async {
-                let raw = gpuCursor.sample(limit: 5, includeSystemProcesses: gpuIncludeSystem)
-                collector.gpuProcesses = enrichGPU(raw)
-                group.leave()
-            }
+            let cursor = panelGPUCursor
+            samplePanelProcesses(
+                .gpu, on: panelGPUQueue, includeSystem: \.gpuShowSystemProcesses, result: \.topGPUProcesses,
+                baselineDelay: allowsBaselineRetry ? .milliseconds(550) : nil
+            ) { cursor.sample(limit: 5, includeSystemProcesses: $0).map(enrichGPU) }
         }
 
+        if active.contains(.memory) {
+            samplePanelProcesses(
+                .memory, on: procSampleQueue, includeSystem: \.memoryShowSystemProcesses, result: \.topMemoryProcesses
+            ) { enrich(sampleTopMemoryProcesses(includeSystemProcesses: $0)) }
+        }
+
+        #if DIRECT_DISTRIBUTION
         if active.contains(.storage) {
-            group.enter()
-            procSampleQueue.async {
-                let raw = diskCursor.sampleTopDiskProcesses(limit: 5, includeSystemProcesses: diskIncludeSystem)
-                collector.diskProcesses = enrichDisk(raw)
-                group.leave()
-            }
+            let cursor = panelDiskCursor
+            samplePanelProcesses(
+                .storage, on: procSampleQueue, includeSystem: \.diskShowSystemProcesses, result: \.topDiskProcesses
+            ) { enrichDisk(cursor.sampleTopDiskProcesses(limit: 5, includeSystemProcesses: $0)) }
         }
 
         if active.contains(.network) {
-            group.enter()
-            nettopQueue.async {
-                switch networkCursor.sampleOutcome(limit: 5, includeSystemProcesses: networkIncludeSystem) {
-                case .failed:
-                    // 保留 nil，使 publish(_:assign:) 在探针超时或失败时保留上一次列表。
-                    break
-                case .baselineEstablished:
-                    collector.networkProcesses = []
-                case .sampled(let raw, _):
-                    collector.networkProcesses = enrichNetwork(raw)
+            let cursor = panelNetworkCursor
+            samplePanelProcesses(
+                .network, on: nettopQueue, includeSystem: \.networkShowSystemProcesses, result: \.topNetworkProcesses
+            ) {
+                switch cursor.sampleOutcome(limit: 5, includeSystemProcesses: $0) {
+                case .failed: return nil
+                case .baselineEstablished: return []
+                case .sampled(let raw, _): return enrichNetwork(raw)
                 }
-                group.leave()
             }
         }
+        #endif
+    }
 
-        // 全部采样完成后,在主线程更新 @Published 属性。命中展开/收起动画窗口时
-        // 推迟到弹簧收尾(与模块采样同规则),避免整表替换撞动画帧、拖视图树重算。
-        // 若在此期间面板已收起，则直接丢弃采样结果，确保清空后的列表不被陈旧后台帧覆写。
-        group.notify(queue: .main) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                guard Self.shouldPublishProcessSample(
-                    startedAt: generation,
-                    current: self.processSampleGeneration,
-                    hasVisiblePanel: !self.visiblePanelKinds.isEmpty
-                ) else { return }
-                self.deferUntilExpansionSettles(key: "processes:" + kinds.map(\.id).sorted().joined(separator: ",")) { [weak self] in
-                    guard let self else { return }
-                    guard Self.shouldPublishProcessSample(
-                        startedAt: generation,
-                        current: self.processSampleGeneration,
-                        hasVisiblePanel: !self.visiblePanelKinds.isEmpty
-                    ) else { return }
-                    func publish<T>(_ result: [T]?, assign: ([T]) -> Void) {
-                        guard let result else { return }
-                        assign(result)
-                    }
-                    publish(collector.memoryProcesses) { self.topMemoryProcesses = $0 }
-                    publish(collector.cpuProcesses) { self.topCPUProcesses = $0 }
-                    publish(collector.gpuProcesses) { self.topGPUProcesses = $0 }
-                    publish(collector.diskProcesses) { self.topDiskProcesses = $0 }
-                    publish(collector.networkProcesses) { self.topNetworkProcesses = $0 }
+    /// 各排行独立提交结果。同一类目最多有一个采样在途，定时器不会在慢探针后积压任务。
+    private func samplePanelProcesses<Row: Sendable>(
+        _ kind: MonitorKind,
+        on queue: DispatchQueue,
+        includeSystem setting: KeyPath<MonitorSettings, Bool>,
+        result: ReferenceWritableKeyPath<MonitorStore, [Row]>,
+        baselineDelay: DispatchTimeInterval? = nil,
+        sample: @escaping @Sendable (Bool) -> [Row]?
+    ) {
+        guard processSamplesInFlight.insert(kind).inserted else { return }
+        let generation = processSampleGeneration
+        let includeSystem = settings[keyPath: setting]
+
+        let canPublish: @MainActor (MonitorStore) -> Bool = { store in
+            Self.shouldPublishProcessSample(
+                startedAt: generation,
+                current: store.processSampleGeneration,
+                hasVisiblePanel: !store.visiblePanelKinds.isEmpty
+            ) && store.settings[keyPath: setting] == includeSystem && store.enabledProcessKinds().contains(kind)
+        }
+
+        let finish: @MainActor @Sendable ([Row]?) -> Void = { [weak self] rows in
+            guard let self else { return }
+            self.processSamplesInFlight.remove(kind)
+            guard canPublish(self) else {
+                self.refreshProcesses(for: [kind])
+                return
+            }
+            if let rows {
+                self.deferUntilExpansionSettles(key: "processes:" + kind.id) { [weak self] in
+                    guard let self, canPublish(self) else { return }
+                    self[keyPath: result] = rows
+                }
+            } else if let baselineDelay {
+                // 差分榜单的首拍只有基线，在可见会话里补采一次。
+                DispatchQueue.main.asyncAfter(deadline: .now() + baselineDelay) { [weak self] in
+                    guard let self, canPublish(self) else { return }
+                    self.refreshProcesses(for: [kind], allowsBaselineRetry: false)
                 }
             }
+        }
+        queue.async {
+            let rows = sample(includeSystem)
+            DispatchQueue.main.async { finish(rows) }
         }
     }
 
@@ -1255,12 +1220,6 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
         hasVisiblePanel: Bool
     ) -> Bool {
         hasVisiblePanel && generation == current
-    }
-
-    /// 设置变化时立即重采一期；仅在面板可见时执行。
-    private func refreshAllProcessesIfNeeded() {
-        guard !visiblePanelKinds.isEmpty else { return }
-        refreshAllProcesses()
     }
 
     /// 注册电源状态变化通知:插拔适配器/充电状态翻转时立即重采电池。
