@@ -6,7 +6,7 @@ import Foundation
 enum PanelGeometrySolver {
     nonisolated static let panelTopMargin: CGFloat = 8
     nonisolated static let headerToBodySpacing: CGFloat = 4
-    nonisolated static let cardToCardSpacing: CGFloat = 6
+    nonisolated static let cardToCardSpacing: CGFloat = 4
     nonisolated static let childCardSpacing: CGFloat = 6
     nonisolated static let panelBottomMargin: CGFloat = 6
 
