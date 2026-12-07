@@ -48,7 +48,11 @@ nonisolated final class DiskSnapshotCursor: @unchecked Sendable {
     /// 后台采样磁盘 I/O 最高的 N 个进程。
     /// 使用 `proc_pid_rusage` 读取 `ri_diskio_bytesread` / `ri_diskio_byteswritten`,
     /// 维护快照计算增量，按宿主 App 合并子进程。
-    func sampleTopDiskProcesses(limit: Int = 5, includeSystemProcesses: Bool = false) -> [RawDiskProcess] {
+    func sampleTopDiskProcesses(
+        limit: Int = 5,
+        includeSystemProcesses: Bool = false,
+        excludedPID: pid_t? = nil
+    ) -> [RawDiskProcess] {
         let estimatedCount = proc_listallpids(nil, 0)
         guard estimatedCount > 0 else { return [] }
 
@@ -118,7 +122,12 @@ nonisolated final class DiskSnapshotCursor: @unchecked Sendable {
         for (groupKey, group) in groups {
             let hostPath = group.path
 
-            if isSystemProcessPath(hostPath, includeSystemProcesses: includeSystemProcesses) {
+            if shouldExcludeTopProcess(
+                pid: groupKey,
+                path: hostPath,
+                includeSystemProcesses: includeSystemProcesses,
+                excludedPID: excludedPID
+            ) {
                 continue
             }
 

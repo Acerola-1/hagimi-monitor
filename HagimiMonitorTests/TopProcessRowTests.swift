@@ -283,4 +283,155 @@ struct TopProcessRowTests {
         )
         #expect(wideCentered == 150)
     }
+
+    @Test func topProcessExclusionFiltersExcludedPidEvenWhenSystemProcessesShown() {
+        let appPath = "/Applications/HagimiMonitor.app/Contents/MacOS/HagimiMonitor"
+        #expect(shouldExcludeTopProcess(pid: 500, path: appPath, includeSystemProcesses: false, excludedPID: 500))
+        #expect(shouldExcludeTopProcess(pid: 500, path: appPath, includeSystemProcesses: true, excludedPID: 500))
+        #expect(shouldExcludeTopProcess(pid: 500, path: appPath, includeSystemProcesses: false, excludedPID: 501) == false)
+        #expect(shouldExcludeTopProcess(pid: 500, path: appPath, includeSystemProcesses: false, excludedPID: nil) == false)
+    }
+
+    @Test func topCPUAndGPURankingsExcludeSelfPidWhenRequestedAndKeepItForStatistics() throws {
+        let paths: [pid_t: String] = [
+            100: "/Applications/HagimiMonitor.app/Contents/MacOS/HagimiMonitor",
+            101: "/Applications/HagimiMonitor.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper",
+            200: "/Applications/Safari.app/Contents/MacOS/Safari",
+            300: "/Applications/Xcode.app/Contents/MacOS/Xcode",
+        ]
+        let cpuInput: [pid_t: Double] = [100: 45, 101: 15, 200: 25, 300: 10]
+        let panelCPU = assembleTopCPU(
+            perProcessCPU: cpuInput,
+            limit: 5,
+            includeSystemProcesses: true,
+            excludedPID: 100,
+            responsiblePidOf: { $0 == 101 ? 100 : $0 },
+            parentOf: { _ in 1 },
+            pathOf: { paths[$0] ?? "" }
+        )
+        #expect(panelCPU.map(\.pid) == [200, 300])
+
+        let statsCPU = assembleTopCPU(
+            perProcessCPU: cpuInput,
+            limit: 5,
+            includeSystemProcesses: true,
+            excludedPID: nil,
+            responsiblePidOf: { $0 == 101 ? 100 : $0 },
+            parentOf: { _ in 1 },
+            pathOf: { paths[$0] ?? "" }
+        )
+        #expect(statsCPU.map(\.pid) == [100, 200, 300])
+
+        let gpuCursorPanel = GPUDeltaCursor()
+        let base = GPUClientSnapshot(
+            counters: [
+                1: GPUClientTimes(pid: 100, timeByAPI: ["Metal": 0]),
+                2: GPUClientTimes(pid: 200, timeByAPI: ["Metal": 0]),
+            ],
+            observedIDs: [1, 2]
+        )
+        let next = GPUClientSnapshot(
+            counters: [
+                1: GPUClientTimes(pid: 100, timeByAPI: ["Metal": 800_000_000]),
+                2: GPUClientTimes(pid: 200, timeByAPI: ["Metal": 200_000_000]),
+            ],
+            observedIDs: [1, 2]
+        )
+        #expect(gpuCursorPanel.consume(
+            snapshot: base, at: 10, limit: 5, includeSystemProcesses: true, excludedPID: 100,
+            responsiblePidOf: { $0 }, parentOf: { _ in 1 }, pathOf: { paths[$0] ?? "" }
+        ) == nil)
+        let panelGPU = try #require(gpuCursorPanel.consume(
+            snapshot: next, at: 11, limit: 5, includeSystemProcesses: true, excludedPID: 100,
+            responsiblePidOf: { $0 }, parentOf: { _ in 1 }, pathOf: { paths[$0] ?? "" }
+        ))
+        #expect(panelGPU.map(\.pid) == [200])
+
+        let gpuCursorStats = GPUDeltaCursor()
+        _ = gpuCursorStats.consume(
+            snapshot: base, at: 10, limit: 5, includeSystemProcesses: true, excludedPID: nil,
+            responsiblePidOf: { $0 }, parentOf: { _ in 1 }, pathOf: { paths[$0] ?? "" }
+        )
+        let statsGPU = try #require(gpuCursorStats.consume(
+            snapshot: next, at: 11, limit: 5, includeSystemProcesses: true, excludedPID: nil,
+            responsiblePidOf: { $0 }, parentOf: { _ in 1 }, pathOf: { paths[$0] ?? "" }
+        ))
+        #expect(statsGPU.map(\.pid) == [100, 200])
+    }
+
+    @Test func energyAndMemoryAndNetworkExcludeSelfPid() throws {
+        let energySampler = ProcessEnergySampler()
+        // 先让 100 进入平滑状态，再以 excludedPID=100 采样，确认其不会残留进榜或污染总功耗。
+        _ = energySampler.consume(
+            joinedWatts: [100: 5.0, 200: 2.0, 300: 1.0],
+            at: 10,
+            excludedPID: nil,
+            pathOf: { _ in "/Applications/App.app/Contents/MacOS/App" },
+            nameOf: { "App-\($0)" },
+            iconOf: { _, _ in nil }
+        )
+        let breakdown = try #require(energySampler.consume(
+            joinedWatts: [100: 6.0, 200: 2.0, 300: 1.0, 400: 0.5, 500: 0.4, 600: 0.3, 700: 0.2],
+            at: 11,
+            excludedPID: 100,
+            pathOf: { _ in "/Applications/App.app/Contents/MacOS/App" },
+            nameOf: { "App-\($0)" },
+            iconOf: { _, _ in nil }
+        ))
+        #expect(breakdown.shares.contains { $0.pid == 100 } == false)
+        #expect(breakdown.shares.count == ProcessEnergyBreakdown.topCount)
+        #expect(abs(breakdown.totalWatts - 4.4) < 1e-6)
+        let totalShare = breakdown.shares.reduce(0) { $0 + $1.share } + breakdown.otherShare
+        #expect(abs(totalShare - 1.0) < 1e-6)
+
+        let netCursor = NetworkDeltaCursor()
+        let csv0 = "process,bytes_in,bytes_out\nSelf.100,0,0\nOther.200,0,0\n"
+        let csv1 = "process,bytes_in,bytes_out\nSelf.100,10000,0\nOther.200,5000,0\n"
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = netCursor.consume(csvOutput: csv0, at: t0, limit: 5, includeSystemProcesses: true, excludedPID: 100)
+        if case let .sampled(rows, _) = netCursor.consume(
+            csvOutput: csv1, at: t0.addingTimeInterval(2), limit: 5, includeSystemProcesses: true, excludedPID: 100
+        ) {
+            #expect(rows.map(\.pid) == [200])
+        } else {
+            Issue.record("Expected sampled network rows")
+        }
+
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let memRows = sampleTopMemoryProcesses(limit: 20, includeSystemProcesses: true, excludedPID: selfPID)
+        #expect(memRows.contains { $0.pid == selfPID } == false)
+    }
+
+    @Test func gpuRankingRetainsSmallPositiveUsageWithoutPointOnePercentFloor() throws {
+        let paths: [pid_t: String] = [
+            200: "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            300: "/Applications/Idle.app/Contents/MacOS/Idle",
+        ]
+        let cursor = GPUDeltaCursor()
+        let base = GPUClientSnapshot(
+            counters: [
+                1: GPUClientTimes(pid: 200, timeByAPI: ["Metal": 0]),
+                2: GPUClientTimes(pid: 300, timeByAPI: ["Metal": 0]),
+            ],
+            observedIDs: [1, 2]
+        )
+        // 1 秒窗口内 400_000 ns ≈ 0.04%（原先会被 > 0.1 过滤，现在应保留）；0 ns 仍不进榜。
+        let next = GPUClientSnapshot(
+            counters: [
+                1: GPUClientTimes(pid: 200, timeByAPI: ["Metal": 400_000]),
+                2: GPUClientTimes(pid: 300, timeByAPI: ["Metal": 0]),
+            ],
+            observedIDs: [1, 2]
+        )
+        #expect(cursor.consume(
+            snapshot: base, at: 10, limit: 5, includeSystemProcesses: true, excludedPID: nil,
+            responsiblePidOf: { $0 }, parentOf: { _ in 1 }, pathOf: { paths[$0] ?? "" }
+        ) == nil)
+        let rows = try #require(cursor.consume(
+            snapshot: next, at: 11, limit: 5, includeSystemProcesses: true, excludedPID: nil,
+            responsiblePidOf: { $0 }, parentOf: { _ in 1 }, pathOf: { paths[$0] ?? "" }
+        ))
+        #expect(rows.map(\.pid) == [200])
+        #expect(abs(rows[0].gpuUsage - 0.04) < 1e-6)
+    }
 }

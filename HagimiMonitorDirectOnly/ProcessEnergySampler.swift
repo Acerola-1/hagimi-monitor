@@ -42,7 +42,8 @@ nonisolated final class ProcessEnergySampler: @unchecked Sendable {
     /// 单进程功率上界（W）：越界说明计数异常，丢弃该帧而非污染占比。
     private static let maxWatts = 1_000.0
 
-    func sample() -> ProcessEnergyBreakdown? {
+    /// 采样各可读进程的平滑平均功率；默认排除本应用自身，避免打开面板查看功耗排行时挤占前排位置。
+    func sample(excludedPID: pid_t? = ProcessInfo.processInfo.processIdentifier) -> ProcessEnergyBreakdown? {
         lock.lock()
         defer { lock.unlock() }
         let uptime = ProcessInfo.processInfo.systemUptime
@@ -85,15 +86,52 @@ nonisolated final class ProcessEnergySampler: @unchecked Sendable {
                     pathOf: { executablePath(for: $0) }
                 )
             }
+            if let excludedPID, owner == excludedPID { continue }
             joinedWatts[owner, default: 0] += watts
         }
 
+        return consumeLocked(joinedWatts: joinedWatts, at: uptime, excludedPID: excludedPID)
+    }
+
+    /// 供单元测试直接推进平滑态与排行计算，不依赖真实系统进程表。
+    func consume(
+        joinedWatts: [pid_t: Double],
+        at uptime: TimeInterval,
+        excludedPID: pid_t? = nil,
+        pathOf: (pid_t) -> String = executablePath,
+        nameOf: (pid_t) -> String = displayName,
+        iconOf: (pid_t, String) -> NSImage? = { ProcessIconCache.icon(forPID: $0, path: $1) }
+    ) -> ProcessEnergyBreakdown? {
+        lock.lock()
+        defer { lock.unlock() }
+        return consumeLocked(
+            joinedWatts: joinedWatts,
+            at: uptime,
+            excludedPID: excludedPID,
+            pathOf: pathOf,
+            nameOf: nameOf,
+            iconOf: iconOf
+        )
+    }
+
+    private func consumeLocked(
+        joinedWatts: [pid_t: Double],
+        at uptime: TimeInterval,
+        excludedPID: pid_t?,
+        pathOf: (pid_t) -> String = executablePath,
+        nameOf: (pid_t) -> String = displayName,
+        iconOf: (pid_t, String) -> NSImage? = { ProcessIconCache.icon(forPID: $0, path: $1) }
+    ) -> ProcessEnergyBreakdown? {
         for (owner, watts) in joinedWatts {
+            if let excludedPID, owner == excludedPID { continue }
             let previous = smoothed[owner]?.watts ?? watts
             smoothed[owner] = Smoothed(
                 watts: previous + Self.smoothing * (watts - previous),
                 lastSeen: uptime
             )
+        }
+        if let excludedPID {
+            smoothed.removeValue(forKey: excludedPID)
         }
         smoothed = smoothed.filter { uptime - $0.value.lastSeen <= Self.staleGrace }
 
@@ -107,11 +145,11 @@ nonisolated final class ProcessEnergySampler: @unchecked Sendable {
             let share = entry.watts / total
             guard share > 0 else { continue }
             topWatts += entry.watts
-            let path = executablePath(for: pid)
+            let path = pathOf(pid)
             shares.append(ProcessEnergyShare(
                 pid: pid,
-                name: Self.displayName(for: pid),
-                icon: ProcessIconCache.icon(forPID: pid, path: path),
+                name: nameOf(pid),
+                icon: iconOf(pid, path),
                 share: share,
                 watts: entry.watts
             ))

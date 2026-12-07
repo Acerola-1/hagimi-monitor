@@ -977,6 +977,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             }
     }
 
+    /// 统计与告警保留包括本应用在内的全量进程视角，不走面板的自身隐藏过滤。
     private func sampleProcessesForStatistics() {
         let gpuCursor = statsGPUCursor
         #if DIRECT_DISTRIBUTION
@@ -1200,18 +1201,19 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
     private func refreshProcesses(for kinds: Set<MonitorKind>, allowsBaselineRetry: Bool = true) {
         guard !visiblePanelKinds.isEmpty else { return }
         let active = Self.activeProcessKinds(expanded: kinds, enabled: enabledProcessKinds())
+        let selfPID = ProcessInfo.processInfo.processIdentifier
 
         if active.contains(.cpu) {
             #if DIRECT_DISTRIBUTION
             samplePanelProcesses(
                 .cpu, on: panelCPUQueue, includeSystem: \.cpuShowSystemProcesses, result: \.topCPUProcesses
-            ) { enrichCPU(sampleTopCPUViaPS(limit: 5, includeSystemProcesses: $0)) }
+            ) { enrichCPU(sampleTopCPUViaPS(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID)) }
             #else
             let cursor = panelCPUCursor
             samplePanelProcesses(
                 .cpu, on: panelCPUQueue, includeSystem: \.cpuShowSystemProcesses, result: \.topCPUProcesses,
                 baselineDelay: allowsBaselineRetry ? .milliseconds(200) : nil
-            ) { cursor.sample(limit: 5, includeSystemProcesses: $0).map(enrichCPU) }
+            ) { cursor.sample(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID).map(enrichCPU) }
             #endif
         }
 
@@ -1220,13 +1222,13 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             samplePanelProcesses(
                 .gpu, on: panelGPUQueue, includeSystem: \.gpuShowSystemProcesses, result: \.topGPUProcesses,
                 baselineDelay: allowsBaselineRetry ? .milliseconds(550) : nil
-            ) { cursor.sample(limit: 5, includeSystemProcesses: $0).map(enrichGPU) }
+            ) { cursor.sample(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID).map(enrichGPU) }
         }
 
         if active.contains(.memory) {
             samplePanelProcesses(
                 .memory, on: procSampleQueue, includeSystem: \.memoryShowSystemProcesses, result: \.topMemoryProcesses
-            ) { enrich(sampleTopMemoryProcesses(includeSystemProcesses: $0)) }
+            ) { enrich(sampleTopMemoryProcesses(includeSystemProcesses: $0, excludedPID: selfPID)) }
         }
 
         #if DIRECT_DISTRIBUTION
@@ -1234,7 +1236,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             let cursor = panelDiskCursor
             samplePanelProcesses(
                 .storage, on: procSampleQueue, includeSystem: \.diskShowSystemProcesses, result: \.topDiskProcesses
-            ) { enrichDisk(cursor.sampleTopDiskProcesses(limit: 5, includeSystemProcesses: $0)) }
+            ) { enrichDisk(cursor.sampleTopDiskProcesses(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID)) }
         }
 
         if active.contains(.network) {
@@ -1242,7 +1244,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             samplePanelProcesses(
                 .network, on: nettopQueue, includeSystem: \.networkShowSystemProcesses, result: \.topNetworkProcesses
             ) {
-                switch cursor.sampleOutcome(limit: 5, includeSystemProcesses: $0) {
+                switch cursor.sampleOutcome(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID) {
                 case .failed: return nil
                 case .baselineEstablished: return []
                 case .sampled(let raw, _): return enrichNetwork(raw)
