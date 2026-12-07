@@ -4,9 +4,15 @@ nonisolated enum MonitorConstants {
     // MARK: - Severity Thresholds
     static let criticalThreshold = 88.0
     static let warningThreshold = 72.0
+    static let storageCriticalThreshold = 95.0
+    static let storageWarningThreshold = 85.0
+    static let memoryFallbackCriticalThreshold = 92.0
+    static let memoryFallbackWarningThreshold = 85.0
+    static let fanCriticalRatio = 0.95
+    static let fanWarningRatio = 0.85
     static let networkWarningThreshold = 85.0
-    static let batteryCriticalThreshold = 12.0
-    static let batteryWarningThreshold = 25.0
+    static let batteryCriticalThreshold = 10.0
+    static let batteryWarningThreshold = 20.0
 
     // MARK: - Animation
     static let menuBarLoadChangeThreshold = 5.0

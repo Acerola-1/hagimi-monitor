@@ -575,9 +575,9 @@ struct MonitorPanelView: View {
                 module: module,
                 theme: theme,
                 detail: pressureMode ? memoryPressureText(for: module) : module.summary,
-                // 压力模式下头部即压力等级文案:等级色落在词前小圆点,正文保持
-                // 常规数值色——状态色不与行玻璃底色叠加,两套色彩语义各归其位。
-                statusTint: pressureMode ? memoryPressureColor(level: pressureRawLevel(module), theme: theme) : nil,
+                // 压力模式下头部状态词直接着色，迷你折线同步取对应压力色，
+                // 避免再在词旁挂状态圆点造成视觉零碎。
+                pressureChartTint: pressureMode ? memoryPressureColor(level: pressureRawLevel(module), theme: theme) : nil,
                 memoryPressureMode: pressureMode,
                 chartStyle: store.settings.panelChartStyle(for: .memory),
                 samples: PanelChartReadings.memorySamples(module, pressureMode: pressureMode),
@@ -680,14 +680,7 @@ struct MonitorPanelView: View {
 
     /// 内存模块统一压力状态:显式模块状态优先,兼容仅携带 pressure 指标的占位/夹具。
     private func memoryPressureLevel(for module: MonitorModule) -> MemoryPressureLevel {
-        if let level = module.pressure {
-            return level
-        }
-        guard let raw = module.metrics.first(where: { $0.name == "pressure" })?.numericValue,
-              let level = MemoryPressureLevel(rawValue: Int(raw)) else {
-            return .unknown
-        }
-        return level
+        module.resolvedMemoryPressureLevel
     }
 
     /// 内存头部主值的压力等级文案(已本地化)。
@@ -927,9 +920,8 @@ private struct MetricGlassRow: View, Equatable {
     let module: MonitorModule
     let theme: MonitorPanelTheme
     let detail: String
-    /// 行头状态词的状态色(如内存压力等级):着色于词后小圆点,正文恒为
-    /// valueText——状态色不与行玻璃底色叠加,避免两套色彩语义互相稀释。
-    var statusTint: Color? = nil
+    /// 内存压力模式下迷你折线的压力等级色调；主行文字色统一由 `mainRowValueTone` 决定。
+    var pressureChartTint: Color? = nil
     var memoryPressureMode = false
     var chartStyle: PanelHistoryChartStyle = .bars
     var samples: [Double] = []
@@ -956,7 +948,7 @@ private struct MetricGlassRow: View, Equatable {
             && lhs.theme.palette.preference == rhs.theme.palette.preference
             && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme
             && lhs.detail == rhs.detail
-            && lhs.statusTint == rhs.statusTint
+            && lhs.pressureChartTint == rhs.pressureChartTint
             && lhs.memoryPressureMode == rhs.memoryPressureMode
             && lhs.chartStyle == rhs.chartStyle
             && lhs.samples == rhs.samples else { return false }
@@ -1016,18 +1008,11 @@ private struct MetricGlassRow: View, Equatable {
                         .lineLimit(1)
                         .monitorPanelModuleTitleSlot()
 
-                    HStack(spacing: 5) {
-                        Text(detail)
-                            .monitorPanelMonoFont(weight: .semibold)
-                            .foregroundStyle(theme.valueText)
-                            .lineLimit(1)
-                        if let statusTint {
-                            Circle()
-                                .fill(statusTint)
-                                .frame(width: 6, height: 6)
-                        }
-                    }
-                    .overlay(alignment: .trailing) {
+                    Text(detail)
+                        .monitorPanelMonoFont(weight: .semibold)
+                        .foregroundStyle(theme.rowValueColor(for: module.mainRowValueTone(memoryPressureMode: memoryPressureMode)))
+                        .lineLimit(1)
+                        .overlay(alignment: .trailing) {
                         RowExpandChevronHint(isVisible: detailAvailable && isHeaderHovering,
                                              isExpanded: isExpanded, theme: theme)
                             .offset(x: 14)
@@ -1138,7 +1123,7 @@ private struct MetricGlassRow: View, Equatable {
         case .cpu, .gpu, .memory:
             if !module.isPlaceholder, !samples.isEmpty {
                 PanelHistoryChart(samples: samples,
-                    tint: module.kind == .memory && memoryPressureMode ? (statusTint ?? tint) : tint,
+                    tint: module.kind == .memory && memoryPressureMode ? (pressureChartTint ?? tint) : tint,
                     theme: theme, style: chartStyle)
                     .help(String(localized: module.kind == .memory
                         ? (memoryPressureMode ? "panel.chart.memory.pressure-help" : "panel.chart.memory.usage-help")
@@ -2355,7 +2340,7 @@ struct BatteryGlassRow: View, Equatable {
 
                     Text(summaryText)
                         .monitorPanelMonoFont(weight: .semibold)
-                        .foregroundStyle(theme.valueText)
+                        .foregroundStyle(theme.rowValueColor(for: module.mainRowValueTone()))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                         .truncationMode(.tail)
@@ -2841,6 +2826,10 @@ struct MonitorPanelTheme {
 
     var valueText: Color {
         palette.valueText
+    }
+
+    func rowValueColor(for tone: RowValueTone) -> Color {
+        palette.color(for: tone)
     }
 
     var secondaryText: Color {
@@ -3535,7 +3524,7 @@ struct FanList: View {
                     .font(.system(size: AccessoryDetailSizing.statusSize, weight: .medium))
                     .foregroundStyle(theme.captionText)
             }
-            .foregroundStyle(fan.status >= .warning ? theme.palette.severityTint(for: fan.status.severity) : theme.valueText)
+            .foregroundStyle(fan.displaySeverity.map { theme.palette.severityTint(for: $0) } ?? theme.valueText)
             .fixedSize()
             HStack(spacing: 4) {
                 Circle().fill(statusColor(fan.status)).frame(width: 4, height: 4)

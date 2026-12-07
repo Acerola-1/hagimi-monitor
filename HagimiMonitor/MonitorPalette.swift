@@ -105,6 +105,13 @@ struct MonitorPalette {
         }
     }
 
+    func color(for tone: RowValueTone) -> Color {
+        switch tone {
+        case .neutral: return valueText
+        case .severity(let severity): return severityTint(for: severity)
+        }
+    }
+
     /// 快捷功能统一强调色 Hex:全部工具共用一紫,激活状态一眼可辨,
     /// 供 SwiftUI 与 AppKit (如 MenuBarHUDBadge) 统一定义单源真理。
     static let quickToolTintHex: UInt32 = 0xA855F7

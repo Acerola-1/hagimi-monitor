@@ -59,6 +59,12 @@ nonisolated enum MonitorSeverity: Sendable {
     }
 }
 
+/// 面板主行摘要数值/状态词的着色语义：常态保持中性，异常或离散健康词走严重度色。
+nonisolated enum RowValueTone: Equatable, Sendable {
+    case neutral
+    case severity(MonitorSeverity)
+}
+
 nonisolated enum MonitorKind: String, CaseIterable, Identifiable, Sendable {
     case cpu
     case gpu
@@ -371,8 +377,21 @@ nonisolated struct FanInfo: Identifiable, Equatable, Sendable {
         if currentRPM == 0 { return .stopped }
         if maxRPM <= 0 { return .unknown }
         if currentRPM > maxRPM { return .fault }
-        if Double(currentRPM) >= Double(maxRPM) * 0.85 { return .warning }
+        if Double(currentRPM) >= Double(maxRPM) * MonitorConstants.fanWarningRatio { return .warning }
         return .normal
+    }
+
+    /// 面板转速数值展示用的严重度着色：常态返回 nil（保持中性色），
+    /// ≥ 85% maxRPM 进 warning，≥ 95% maxRPM 或超传感器上限进 critical。
+    var displaySeverity: MonitorSeverity? {
+        guard isCurrentRPMValid, currentRPM > 0, maxRPM > 0 else { return nil }
+        if currentRPM > maxRPM || Double(currentRPM) >= Double(maxRPM) * MonitorConstants.fanCriticalRatio {
+            return .critical
+        }
+        if Double(currentRPM) >= Double(maxRPM) * MonitorConstants.fanWarningRatio {
+            return .warning
+        }
+        return nil
     }
 
     /// 取多个风扇中最差的状态(用于整体风扇系统健康度)。
@@ -470,9 +489,13 @@ nonisolated struct MonitorModule: Identifiable, Equatable, Sendable {
 
     var severity: MonitorSeverity {
         switch kind {
-        case .cpu, .gpu, .memory, .storage:
+        case .cpu, .gpu, .memory:
             if value >= MonitorConstants.criticalThreshold { return .critical }
             if value >= MonitorConstants.warningThreshold { return .warning }
+            return .calm
+        case .storage:
+            if value >= MonitorConstants.storageCriticalThreshold { return .critical }
+            if value >= MonitorConstants.storageWarningThreshold { return .warning }
             return .calm
         case .network:
             if value >= MonitorConstants.networkWarningThreshold { return .warning }
@@ -497,6 +520,69 @@ nonisolated struct MonitorModule: Identifiable, Equatable, Sendable {
             if Double(lowest) <= MonitorConstants.batteryCriticalThreshold { return .critical }
             if Double(lowest) <= MonitorConstants.batteryWarningThreshold { return .warning }
             return .calm
+        }
+    }
+
+    /// 内存模块统一压力状态：显式模块状态优先，兼容仅携带 pressure 指标的占位/夹具。
+    var resolvedMemoryPressureLevel: MemoryPressureLevel {
+        if let level = pressure {
+            return level
+        }
+        guard let raw = metrics.first(where: { $0.name == "pressure" })?.numericValue,
+              let level = MemoryPressureLevel(rawValue: Int(raw)) else {
+            return .unknown
+        }
+        return level
+    }
+
+    /// 面板主行主数值/状态文字着色规则：日常保持中性，负载/压力/低电进入告警区间才染色；
+    /// 内存压力模式的「正常」词走 calm 绿，与展开区明细格及设置预览统一。
+    func mainRowValueTone(memoryPressureMode: Bool = false) -> RowValueTone {
+        guard !isPlaceholder else { return .neutral }
+        switch kind {
+        case .cpu, .gpu:
+            if value >= MonitorConstants.criticalThreshold { return .severity(.critical) }
+            if value >= MonitorConstants.warningThreshold { return .severity(.warning) }
+            return .neutral
+        case .storage:
+            if value >= MonitorConstants.storageCriticalThreshold { return .severity(.critical) }
+            if value >= MonitorConstants.storageWarningThreshold { return .severity(.warning) }
+            return .neutral
+        case .memory:
+            let level = resolvedMemoryPressureLevel
+            if memoryPressureMode {
+                switch level {
+                case .normal: return .severity(.calm)
+                case .warning: return .severity(.warning)
+                case .critical: return .severity(.critical)
+                case .unknown: return .neutral
+                }
+            }
+            switch level {
+            case .warning: return .severity(.warning)
+            case .critical: return .severity(.critical)
+            case .normal: return .neutral
+            case .unknown:
+                if value >= MonitorConstants.memoryFallbackCriticalThreshold { return .severity(.critical) }
+                if value >= MonitorConstants.memoryFallbackWarningThreshold { return .severity(.warning) }
+                return .neutral
+            }
+        case .battery:
+            if metrics.first(where: { $0.name == MonitorMetricKey.type })?.value == MonitorMetricKey.acPower {
+                return .neutral
+            }
+            let status = metrics.first(where: { $0.name == "status" })?.value ?? "unknown"
+            guard status == "on-battery" else { return .neutral }
+            if value <= MonitorConstants.batteryCriticalThreshold { return .severity(.critical) }
+            if value <= MonitorConstants.batteryWarningThreshold { return .severity(.warning) }
+            return .neutral
+        case .fan:
+            let severities = (fans ?? []).compactMap(\.displaySeverity)
+            if severities.contains(.critical) { return .severity(.critical) }
+            if severities.contains(.warning) { return .severity(.warning) }
+            return .neutral
+        case .network, .bluetooth:
+            return .neutral
         }
     }
 
