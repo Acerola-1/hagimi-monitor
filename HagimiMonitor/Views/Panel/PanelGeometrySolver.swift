@@ -4,8 +4,8 @@ import Foundation
 /// 纯几何求解器：根据 GeometrySnapshot 与当前运动相位，集中计算所有尺寸、位置与视口。
 /// 无副作用、无 SwiftUI 视图依赖、无状态存储，可在任意线程或测试中独立运行。
 enum PanelGeometrySolver {
-    nonisolated static let panelTopMargin: CGFloat = 8
-    nonisolated static let headerToBodySpacing: CGFloat = 4
+    nonisolated static let panelTopMargin: CGFloat = 6
+    nonisolated static let headerToBodySpacing: CGFloat = panelTopMargin
     nonisolated static let cardToCardSpacing: CGFloat = 4
     nonisolated static let childCardSpacing: CGFloat = 6
     nonisolated static let panelBottomMargin: CGFloat = 6

@@ -338,7 +338,6 @@ struct QuickToolsEntryButton: View {
     @ObservedObject private var store = QuickToolsStore.shared
     @ObservedObject var settings: MonitorSettings
     let theme: MonitorPanelTheme
-    var minimumHeight: CGFloat? = nil
     @State private var anchor = QuickToolsAnchorBox()
 
     var body: some View {
@@ -349,7 +348,7 @@ struct QuickToolsEntryButton: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
         }
-        .compatibleButtonStyle(minimumHeight: minimumHeight)
+        .buttonStyle(PanelFooterButtonStyle(theme: theme))
         .background(QuickToolsAnchorView(box: anchor))
         .overlay(
             RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous)
@@ -366,5 +365,21 @@ struct QuickToolsEntryButton: View {
                 .opacity(store.anyActive ? 1 : 0)
                 .animation(.easeInOut(duration: 0.18), value: store.anyActive)
         }
+    }
+}
+
+/// 底栏平时只显示入口，悬停和按下时才强调命中区域。
+struct PanelFooterButtonStyle: ButtonStyle {
+    let theme: MonitorPanelTheme
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous)
+        configuration.label
+            .frame(maxWidth: .infinity, minHeight: MonitorConstants.panelRowHeaderHeight)
+            .background(shape.fill(configuration.isPressed ? theme.captionText.opacity(0.18)
+                                   : hovering ? theme.captionText.opacity(0.09) : Color.clear))
+            .contentShape(shape)
+            .onHover { hovering = $0 }
     }
 }

@@ -258,7 +258,7 @@ struct PanelOrderingTests {
         let settings = MonitorSettings(defaults: defaults)
         let controller = PanelReorderController()
         let scope = PanelOrderScope.metrics(.cpu)
-        let ids = ["system", "user"]
+        let ids = ["uptime", "process-count"]
         #expect(ids.count == 2)
         controller.register(scope: scope, id: ids[0], title: ids[0], span: 1,
                             frame: CGRect(x: 0, y: 0, width: 90, height: 30))
@@ -279,7 +279,7 @@ struct PanelOrderingTests {
         let settings = MonitorSettings(defaults: defaults)
         let controller = PanelReorderController()
         let scope = PanelOrderScope.metrics(.cpu)
-        let ids = ["core-split", "system", "user", "idle"]
+        let ids = ["core-split", "thermal-pressure", "uptime", "process-count"]
         controller.register(scope: scope, id: ids[0], title: ids[0], span: 2,
                             frame: CGRect(x: 0, y: 0, width: 190, height: 60))
         controller.register(scope: scope, id: ids[1], title: ids[1], span: 1,

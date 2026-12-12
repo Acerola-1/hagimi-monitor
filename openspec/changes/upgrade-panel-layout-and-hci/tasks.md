@@ -36,6 +36,14 @@
 - [x] 5.2 已完成 `HagimiMonitor` 与 `HagimiMonitorDirect` 双渠道实机启动与目测复核（涵盖全象限配色、方案 B 展开网格、进程冻结与右键快照、整格复制圆角反馈、CPU 核心防抖淡入）。
 - [x] 5.3 已同步更新 `DESIGN.md`（并清理 `PinnedPanelController` 冷启动点击响应修复），并通过 `openspec validate upgrade-panel-layout-and-hci --strict` 校验。
 
+## 6. 主面板与 CPU 展开区
+
+- [x] 6.1 对齐主行和预览，居中顶栏，简化成对读数和底栏背景，保留其他模块的展开布局。
+- [x] 6.2 按真实拓扑展示核心组和占用率，区分活力配色下的核心与底色，保留指标开关与排序，突出进程百分比。
+- [x] 6.3 验证几何、排序、指标宽度及原生预览，在双渠道实机检查主面板和 CPU 的深浅外观。
+- [x] 6.4 合并 CPU 用户、系统、闲置的开关与排序位置，迁移旧设置并检查两种开关状态的预览。
+- [x] 6.5 将闲置固定在时间分布右侧，检查逐核悬停气泡在核心组顶边的显示层级。
+
 ## Workflow follow-up
 
 - 全部实施与目测验收完成后，由用户确认再执行 `openspec archive upgrade-panel-layout-and-hci` 并同步收敛主 `openspec/specs/`（含与 `panel-long-press-reordering` 差异条款的统一）。

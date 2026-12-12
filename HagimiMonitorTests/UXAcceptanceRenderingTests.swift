@@ -52,7 +52,8 @@ struct UXAcceptanceRenderingTests {
     }
 
     private func capture<V: View>(_ view: V, name: String, scheme: ColorScheme = .light,
-                                  width: CGFloat = 1120, height: CGFloat = 1240) async throws -> String {
+                                  width: CGFloat = 1120, height: CGFloat = 1240,
+                                  beforeCapture: ((NSView) throws -> Void)? = nil) async throws -> String {
         let language = Bundle.main.preferredLocalizations.first ?? "unknown"
         let host = NSHostingView(rootView: VStack(alignment: .leading, spacing: 16) {
             Text("CONTROLLED ACCEPTANCE FIXTURE · \(language)").font(.caption)
@@ -67,6 +68,11 @@ struct UXAcceptanceRenderingTests {
         host.frame.size = CGSize(width: width, height: height)
         try await Task.sleep(for: .milliseconds(200))
         host.layoutSubtreeIfNeeded()
+        if let beforeCapture {
+            try beforeCapture(host)
+            try await Task.sleep(for: .milliseconds(160))
+            host.layoutSubtreeIfNeeded()
+        }
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let directory = output.appendingPathComponent(language)
@@ -110,6 +116,63 @@ struct UXAcceptanceRenderingTests {
         #expect(content.contains(String(localized: "stats.r.acPower")))
         #expect(content.contains(String(localized: "stats.r.desktopMacFormFactor")))
         desktop.teardown()
+    }
+
+    @Test func cpuSettingsShowOneUsageSwitchAndToggleAllValues() async throws {
+        let domain = "cpu-usage-preview-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let settings = MonitorSettings(defaults: defaults)
+        for enabled in [true, false] {
+            settings.setMetric(CPUUsageGroup.id, enabled: enabled, for: .cpu)
+            let view = ModuleSettingsView(kind: .cpu, settings: settings)
+            let text = try await capture(view.frame(width: 520, height: 790),
+                                         name: "cpu-settings-\(enabled ? "on" : "off")", width: 560, height: 880)
+            #expect(text.contains(localizedMetricName(kind: .cpu, id: CPUUsageGroup.id)))
+            for value in ["32%", "45%", "23%"] {
+                #expect(text.contains(value) == enabled)
+            }
+        }
+    }
+
+    @Test func cpuCoreHoverAboveTimeDistribution() async throws {
+        func trackingViews(_ view: NSView) -> [CoreRingHoverRegion.TrackingView] {
+            if let tracker = view as? CoreRingHoverRegion.TrackingView { return [tracker] }
+            return view.subviews.flatMap { trackingViews($0) }
+        }
+        let palette = MonitorPalette(preference: .vibrant, colorScheme: .dark)
+        let preview = ModuleRowPreview(kind: .cpu, metrics: MonitorKind.cpu.availableMetrics,
+            memoryPressureMode: false, palette: palette, metricOrders: [:], batteryTab: .constant(.health))
+        _ = try await capture(preview.frame(width: CGFloat(MonitorConstants.panelIdealWidth) - 12),
+                              name: "cpu-hover-e2", scheme: .dark, width: 390, height: 290) { host in
+            let tracker = try #require(trackingViews(host).first { $0.coreIDs.count == 6 })
+            let areas = tracker.trackingAreas.filter { ($0.owner as? NSView) === tracker }
+                .sorted { $0.rect.minX < $1.rect.minX }
+            let area = try #require(areas.dropFirst().first)
+            let onHover = try #require(tracker.onHover)
+            var hovered: Int?
+            tracker.onHover = { hovered = $0; onHover($0) }
+            tracker.updateHover(at: CGPoint(x: area.rect.midX, y: area.rect.midY))
+            #expect(hovered == tracker.coreIDs[1])
+            tracker.onHover = onHover
+        }
+    }
+
+    @Test func cpuPanelInAllAppearances() async throws {
+        for preference in [MonitorColorSchemePreference.vibrant, .balanced] {
+            for scheme in [ColorScheme.light, .dark] {
+                let palette = MonitorPalette(preference: preference, colorScheme: scheme)
+                let preview = ModuleRowPreview(kind: .cpu, metrics: MonitorKind.cpu.availableMetrics,
+                    memoryPressureMode: false, palette: palette, metricOrders: [:], batteryTab: .constant(.health))
+                let name = "panel-cpu-\(preference.rawValue)-\(scheme == .light ? "light" : "dark")"
+                let text = try await capture(preview.frame(width: CGFloat(MonitorConstants.panelIdealWidth) - 12),
+                                             name: name, scheme: scheme, width: 390, height: 290)
+                #expect(text.contains("12%"))
+                for id in CPUUsageGroup.ids + ["thermal-pressure", "uptime", "process-count"] {
+                    #expect(text.contains(localizedMetricName(kind: .cpu, id: id)))
+                }
+            }
+        }
     }
 
     @Test func reportThemesAndFailureStatesRenderWithoutChangingUserPreferences() async throws {

@@ -41,8 +41,9 @@ struct StorageHeaderPills: View {
     }
 
     var body: some View {
-        PairedHeaderReadings(theme: theme) {
-            if StorageHeaderReadings.hasRates(module) {
+        let paired = StorageHeaderReadings.hasRates(module)
+        PairedHeaderReadings(theme: theme, divided: paired) {
+            if paired {
                 MetricLabelPill(title: String(localized: "panel.storage.read"),
                                 value: StorageHeaderReadings.rate(module, key: "disk-read-rate"), theme: theme)
                 MetricLabelPill(title: String(localized: "panel.storage.write"),

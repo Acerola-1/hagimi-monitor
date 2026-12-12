@@ -128,15 +128,22 @@ struct MonitorPalette {
         quickToolTint.opacity(isDark ? 0.16 : 0.10)
     }
 
-    /// 活力模式里性能核用琥珀：比模块橙更黄，和青绿能效核拉开冷暖。
-    /// 深色用亮金。浅色保持同一色相的明亮金；黄压得过深会变成棕橄榄。
-    /// 平衡模式保持橙 / 蓝 / 绿的分工。
+    var cpuSystemTint: Color {
+        isDark ? Color(hex: 0xF58FAB) : Color(hex: 0xA43B53)
+    }
+
+    func cpuClusterFill(_ tint: Color) -> LinearGradient {
+        LinearGradient(colors: [tint.opacity(isDark ? 0.22 : 0.14), tint.opacity(isDark ? 0.10 : 0.055)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// 活力底座从暖橙渐隐，性能核使用冷蓝，避免与底色和青绿色能效核混淆。
     var performanceCoreTint: Color {
         switch preference {
         case .balanced:
             Color(hex: isDark ? 0xFF8F45 : 0xD25E28)
         case .vibrant:
-            Color(hex: isDark ? 0xFFC44D : 0xE09600)
+            Color(hex: isDark ? 0x82BCFF : 0x1B57B5)
         }
     }
 
@@ -164,7 +171,7 @@ struct MonitorPalette {
         case .balanced:
             Color(hex: isDark ? 0x3DCC70 : 0x1A8A48)
         case .vibrant:
-            Color(hex: isDark ? 0x22D6C4 : 0x0C948C)
+            Color(hex: isDark ? 0x38E0BD : 0x007963)
         }
     }
 

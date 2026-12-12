@@ -360,15 +360,14 @@ struct MonitorPanelView: View {
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity)
                                 }
-                                .compatibleButtonStyle(minimumHeight: MonitorConstants.panelRowHeaderHeight)
+                                .buttonStyle(PanelFooterButtonStyle(theme: theme))
 
                                 // 快捷功能入口:激活角标与浮层打开态高亮由子视图
                                 // 自行观察 store,开关变化不牵动整块面板重绘。
                                 // 设置「小工具」关闭入口时不渲染(全部工具隐藏时
                                 // 该开关会被联动关闭,见 MonitorSettings)。
                                 if store.settings.quickToolsVisible {
-                                    QuickToolsEntryButton(settings: store.settings, theme: theme,
-                                        minimumHeight: MonitorConstants.panelRowHeaderHeight)
+                                    QuickToolsEntryButton(settings: store.settings, theme: theme)
                                 }
 
                                 Button {
@@ -378,11 +377,11 @@ struct MonitorPanelView: View {
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity)
                                 }
-                                .compatibleButtonStyle(minimumHeight: MonitorConstants.panelRowHeaderHeight)
+                                .buttonStyle(PanelFooterButtonStyle(theme: theme))
                             }
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(theme.primaryText)
-                            .panelRowHeaderHeight()
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(theme.secondaryText)
+
 
     }
 
@@ -656,7 +655,10 @@ struct MonitorPanelView: View {
 
     private func enabledMetrics(for module: MonitorModule) -> [MonitorMetric] {
         let enabledIds = store.settings.enabledMetrics[module.kind] ?? defaultMetricIds(for: module.kind)
-        return module.metrics.filter { enabledIds.contains($0.name) }
+        return module.metrics.filter { metric in
+            let id = module.kind == .cpu ? CPUUsageGroup.settingID(for: metric.name) : metric.name
+            return enabledIds.contains(id)
+        }
     }
 
     private func storedMetricOrder(for scope: PanelOrderScope) -> [String] {
@@ -986,7 +988,7 @@ private struct MetricGlassRow: View, Equatable {
     private var detailMeasurementKey: String {
         [details.map(\.name).joined(separator: ","),
          metricOrder.joined(separator: ","),
-         "\(module.cpuCoreDetail?.cores.count ?? 0)",
+         module.cpuCoreDetail?.clusterKey ?? "",
          "\(showCPUProcesses):\(min(5, topCPUProcesses.count))",
          "\(topCPUProcesses.contains(where: \.translated))",
          "\(showGPUProcesses):\(min(5, topGPUProcesses.count))",
@@ -1002,14 +1004,14 @@ private struct MetricGlassRow: View, Equatable {
                 ModuleHeaderIcon(systemName: module.kind.symbol, tint: tint, theme: theme)
 
                 HStack(spacing: 6) {
-                    Text("\(module.kind.title):")
+                    Text(module.kind.title)
                         .monitorPanelMetricLabelFont()
-                        .foregroundStyle(theme.primaryText)
+                        .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
                         .monitorPanelModuleTitleSlot()
 
                     Text(detail)
-                        .monitorPanelMonoFont(weight: .semibold)
+                        .monitorPanelReadingFont()
                         .foregroundStyle(theme.rowValueColor(for: module.mainRowValueTone(memoryPressureMode: memoryPressureMode)))
                         .lineLimit(1)
                         .overlay(alignment: .trailing) {
@@ -1191,11 +1193,7 @@ private struct MetricGlassRow: View, Equatable {
 
 // MARK: - Detail Grid
 
-/// CPU 展开区核心详情:第一行逐核负载环形图(逐行铺满、多核
-/// 自动折行,按核心类别着色,弧线长度=单核占用),下方为分组占用值。
-/// 两行共用一块内衬底色,用细线区分逐核与分组两个层级。
-/// 分组值与 core-split 指标同口径,由采样侧同源产出。嵌入网格内部,
-/// 继承全宽对称内衬与分隔线;占用展示取代 core-split 格子避免重复。
+/// 将组均值和对应圆环放在一起，各组独立折行和跟踪悬停。
 struct CPUCoresDetail: View {
     let detail: CPUCoreDetail
     let theme: MonitorPanelTheme
@@ -1204,87 +1202,68 @@ struct CPUCoresDetail: View {
 
     private var displayedDetail: CPUCoreDetail {
         #if DEBUG
-        let average = detail.cores.isEmpty
-            ? detail.performanceUsage
-            : detail.cores.map(\.usage).reduce(0, +) / Double(detail.cores.count)
+        guard !detail.cores.isEmpty else { return detail }
+        let average = detail.cores.map(\.usage).reduce(0, +) / Double(detail.cores.count)
         return CPUCoreDemo.detail(overallUsage: average) ?? detail
         #else
         return detail
         #endif
     }
 
-    private func tint(for kind: CPUCoreKind) -> Color {
+    private func tint(for kind: CPUCoreKind, hasSuper: Bool) -> Color {
         switch kind {
         case .superCore: theme.palette.superCoreTint
-        case .performance: displayedDetail.superUsage == nil
-            ? theme.palette.performanceCoreTint : theme.palette.secondaryPerformanceCoreTint
+        case .performance: hasSuper ? theme.palette.secondaryPerformanceCoreTint : theme.palette.performanceCoreTint
         case .efficiency: theme.palette.efficiencyCoreTint
         }
     }
 
-    /// 圆环按 S、P、E 从强到弱排列，同类核心仍按原始编号排列。
-    private var orderedCores: [CPUCoreLoad] {
-        displayedDetail.cores.sorted { lhs, rhs in
-            let lhsRank = coreRank(lhs.kind)
-            let rhsRank = coreRank(rhs.kind)
-            return lhsRank == rhsRank ? lhs.index < rhs.index : lhsRank < rhsRank
-        }
-    }
-
-    private func coreRank(_ kind: CPUCoreKind) -> Int {
-        switch kind {
-        case .superCore: 0
-        case .performance: 1
-        case .efficiency: 2
-        }
-    }
-
     var body: some View {
-        let cores = orderedCores
-        VStack(spacing: 0) {
-            // 圆环逐行铺满:优先放满一行,放不下自动折行;每一行(含末行)
-            // 按自身环数把间隙撑满整行,不留右侧空档。
+        let groups = displayedDetail.panelClusters
+        CPUClusterLayout(counts: groups.map { $0.cores.count }) {
+            ForEach(groups) { group in
+                cluster(group, compact: groups.count > 2, hasSuper: groups.first?.kind == .superCore)
+            }
+        }
+        .onDisappear { hoveredCore = nil }
+    }
+
+    private func cluster(_ group: CPUCluster, compact: Bool, hasSuper: Bool) -> some View {
+        let cores = group.cores
+        let color = tint(for: group.kind, hasSuper: hasSuper)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return VStack(spacing: 0) {
+            usageSegment(group, compact: compact)
+                .padding(.horizontal, CoreRingHoverRegion.horizontalInset)
+                .padding(.top, CoreRingHoverRegion.verticalInset)
+
             CoreRingFlowLayout() {
                 ForEach(cores) { core in
-                    coreRing(for: core)
-                }
-            }
-            .overlay {
-                if let activeID = hoveredCore,
-                   let core = cores.first(where: { $0.index == activeID }) {
-                    coreHoverBubbleOverlay(for: core, in: cores)
+                    coreRing(for: core, color: color)
                 }
             }
             .padding(.vertical, CoreRingHoverRegion.verticalInset)
             .padding(.horizontal, CoreRingHoverRegion.horizontalInset)
             .background {
-                // 收起的明细仍挂载供宿主测量，只在可交互时跟踪指针。
                 if isEnabled {
-                    CoreRingHoverRegion(coreIDs: cores.map(\.index)) { core in
-                        if hoveredCore != core { hoveredCore = core }
+                    CoreRingHoverRegion(coreIDs: cores.map(\.index)) { id in
+                        // 跨组移动时，旧组的离开回调不应清除新组的悬停。
+                        if id != nil || cores.contains(where: { $0.index == hoveredCore }) {
+                            if hoveredCore != id { hoveredCore = id }
+                        }
                     }
                 }
             }
-
-            Rectangle()
-                .fill(theme.captionText.opacity(0.16))
-                .frame(height: 1)
-                .padding(.horizontal, 8)
-
-            HStack(spacing: 0) {
-                ForEach(Array(displayedDetail.groups.enumerated()), id: \.element.id) { index, group in
-                    if index > 0 {
-                        Rectangle()
-                            .fill(theme.captionText.opacity(0.22))
-                            .frame(width: 1, height: 13)
-                    }
-                    usageSegment(group)
-                }
-            }
-            .padding(.vertical, 6)
         }
-        .background(RoundedRectangle(cornerRadius: 7).fill(theme.trackFill))
-        .onDisappear { hoveredCore = nil }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(shape.fill(theme.palette.cpuClusterFill(color)))
+        .overlay(shape.strokeBorder(color.opacity(0.22), lineWidth: 0.5).allowsHitTesting(false))
+        .overlay {
+            if let activeID = hoveredCore, let core = cores.first(where: { $0.index == activeID }) {
+                coreHoverBubbleOverlay(for: core, in: cores, color: color)
+            }
+        }
+        .zIndex(cores.contains { $0.index == hoveredCore } ? 1 : 0)
     }
 
     static func hoverBadgeText(
@@ -1304,7 +1283,8 @@ struct CPUCoresDetail: View {
         size: CGSize
     ) -> CGRect? {
         var found: CGRect?
-        CoreRingFlowLayout().forEachRing(count: cores.count, in: CGRect(origin: .zero, size: size)) { index, frame in
+        let bounds = CGRect(origin: .zero, size: size).insetBy(dx: CoreRingHoverRegion.horizontalInset, dy: 0)
+        CoreRingFlowLayout().forEachRing(count: cores.count, in: bounds) { index, frame in
             if cores[index].index == coreID {
                 found = frame
             }
@@ -1312,22 +1292,22 @@ struct CPUCoresDetail: View {
         return found
     }
 
-    private func coreHoverBubbleOverlay(for core: CPUCoreLoad, in cores: [CPUCoreLoad]) -> some View {
+    private func coreHoverBubbleOverlay(for core: CPUCoreLoad, in cores: [CPUCoreLoad], color: Color) -> some View {
         GeometryReader { proxy in
             if let ringFrame = Self.hoveredRingFrame(for: core.index, in: cores, size: proxy.size) {
                 let text = Self.hoverBadgeText(for: core, in: cores, shortLabel: shortLabel)
-                let safeInset = min(18, proxy.size.width / 2)
+                let safeInset = min(34, proxy.size.width / 2)
                 let clampedX = max(safeInset, min(proxy.size.width - safeInset, ringFrame.midX))
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(tint(for: core.kind))
+                        .fill(color)
                         .frame(width: 5, height: 5)
                     Text(text)
                         .monitorPanelMonoFont(.caption2, weight: .semibold)
                         .foregroundStyle(theme.primaryText)
                 }
                 .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
+                .padding(.vertical, 1.5)
                 .background(.regularMaterial, in: Capsule(style: .continuous))
                 .overlay(
                     Capsule(style: .continuous)
@@ -1335,17 +1315,18 @@ struct CPUCoresDetail: View {
                 )
                 .shadow(color: Color.black.opacity(0.14), radius: 3, y: 1)
                 .fixedSize()
-                .position(x: clampedX, y: ringFrame.minY - 12)
+                // 沿簇顶边悬浮，横向跟随目标环。与下方时间分布和多排圆环保持分离。
+                .position(x: clampedX, y: -CoreRingHoverRegion.verticalInset / 2)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func coreRing(for core: CPUCoreLoad) -> some View {
+    private func coreRing(for core: CPUCoreLoad, color: Color) -> some View {
         let value = "\(Int(core.usage.rounded()))%"
         let isHovered = hoveredCore == core.index
-        return CoreLoadRing(usage: core.usage, tint: tint(for: core.kind), track: theme.palette.cpuCoreTrack,
+        return CoreLoadRing(usage: core.usage, tint: color, track: theme.palette.cpuCoreTrack,
                             animatesUsage: isEnabled)
             .scaleEffect(isHovered ? 1.12 : 1.0)
             .animation(.easeOut(duration: 0.12), value: isHovered)
@@ -1354,27 +1335,23 @@ struct CPUCoresDetail: View {
             .accessibilityLabel(Text(value))
     }
 
-    /// 单一底色内等分两段或三段;组内信息聚拢,细线标示相邻组的边界。
-    private func usageSegment(_ group: CPUCoreGroupUsage) -> some View {
-        let value = "\(Int(group.usage.rounded()))%"
-        return HStack(spacing: 4) {
-            Text(shortLabel(for: group.kind))
-                .monitorPanelCaptionFont(.footnote)
-                .foregroundStyle(theme.captionText)
-                .lineLimit(1)
-            Circle()
-                .fill(tint(for: group.kind))
-                .frame(width: 5, height: 5)
+    private func usageSegment(_ group: CPUCluster, compact: Bool) -> some View {
+        let value = group.usage.map(percent) ?? "—"
+        let full = fullLabel(for: group.kind)
+        let short = shortLabel(for: group.kind)
+        let title = StaticMetricSizing.panelLanguage.hasPrefix("zh") ? "\(full) \(short)" : full
+        return HStack(spacing: 3) {
+            Text(compact ? short : title)
+                .monitorPanelCaptionFont()
+                .foregroundStyle(theme.secondaryText)
+            Spacer(minLength: 0)
             Text(value)
-                .monitorPanelMonoFont(.footnote, weight: .bold)
-                .foregroundStyle(theme.valueText)
-                .lineLimit(1)
+                .font(.footnote.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(theme.primaryText)
         }
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity)
-        .help(fullLabel(for: group.kind))
+        .help(full)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(fullLabel(for: group.kind))
+        .accessibilityLabel(full)
         .accessibilityValue(value)
     }
 
@@ -1605,7 +1582,7 @@ private struct CoreLoadRing: View {
             Circle()
                 .inset(by: CPUCoreRingMetrics.lineWidth / 2)
                 .trim(from: 0, to: max(0.001, min(1, usage / 100)))
-                .stroke(tint, style: StrokeStyle(lineWidth: CPUCoreRingMetrics.lineWidth, lineCap: .round))
+                .stroke(tint.gradient, style: StrokeStyle(lineWidth: CPUCoreRingMetrics.lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: CPUCoreRingMetrics.diameter, height: CPUCoreRingMetrics.diameter)
@@ -1658,7 +1635,13 @@ struct MetricDetailGrid: View {
 
     private var cells: [Cell] {
         let hasTemperature = kind == .cpu && metrics.contains { $0.name == "temperature" }
-        let available = metrics.filter { !(hasTemperature && $0.name == "temperature") }.map { metric in
+        let usage = kind == .cpu ? metrics.first { CPUUsageGroup.ids.contains($0.name) } : nil
+        let available = metrics.compactMap { metric -> Cell? in
+            if hasTemperature && metric.name == "temperature" { return nil }
+            if let usage, CPUUsageGroup.ids.contains(metric.name) {
+                guard metric.name == usage.name else { return nil }
+                return Cell(id: CPUUsageGroup.id, metric: usage, span: 2, mergedThermal: false)
+            }
             let merged = hasTemperature && metric.name == "thermal-pressure"
             return Cell(id: PanelOrderCatalog.stableMetricID(kind: kind, displayedName: metric.name),
                         metric: metric, span: isCoreDetail(metric) || isFullRow(metric) ? 2 : 1,
@@ -1669,9 +1652,10 @@ struct MetricDetailGrid: View {
             + available.filter { $0.mergedThermal && $0.span == 2 }
             + available.filter { $0.span == 2 && !$0.mergedThermal
                 && !(kind == .cpu && $0.id == "core-split") }
-        guard !metricOrder.isEmpty else { return defaultCells }
+        let source = metricOrder.isEmpty && kind == .cpu ? CPUUsageGroup.defaultOrder : metricOrder
+        guard !source.isEmpty else { return defaultCells }
         let byID = Dictionary(uniqueKeysWithValues: defaultCells.map { ($0.id, $0) })
-        let order = PanelOrderList.reconciled(metricOrder, defaults: defaultCells.map(\.id))
+        let order = PanelOrderList.reconciled(source, defaults: defaultCells.map(\.id))
         return order.compactMap { byID[$0] }
     }
 
@@ -1698,16 +1682,24 @@ struct MetricDetailGrid: View {
     // 边界属于格子自己,不依赖行数;单元保持「标签左·数值右」,数值采用 bold
     // 强化主次层级。各格按静态跨度排布,单行内仅余单个半格时自动拉满整行。
     private var content: some View {
-        VStack(alignment: .leading, spacing: MetricGridMetrics.gridRowGap) {
+        let cells = self.cells
+        return VStack(alignment: .leading, spacing: MetricGridMetrics.gridRowGap) {
             if !cells.isEmpty {
                 PanelMetricColumns(measurementKey: cells.map { "\($0.id):\($0.span)" }.joined(separator: "|")
-                    + "|cores:\(cpuCoreDetail?.cores.count ?? 0)") {
+                    + "|cores:\(cpuCoreDetail?.clusterKey ?? "")") {
                     ForEach(cells) { cell in
-                        if isCoreDetail(cell.metric), let cpuCoreDetail {
+                        if kind == .cpu && cell.id == CPUUsageGroup.id {
+                            CPUUsageStrip(metrics: CPUUsageGroup.readings(in: metrics), theme: theme)
+                                .contentShape(Rectangle())
+                                .panelReorderItem(scope: effectiveOrderScope, id: cell.id,
+                                                  title: localizedMetricName(kind: kind, id: cell.id), span: 2)
+                                .panelMetricSpan(2)
+                        } else if isCoreDetail(cell.metric), let cpuCoreDetail {
                             CPUCoresDetail(detail: cpuCoreDetail, theme: theme)
                                 .panelReorderItem(scope: effectiveOrderScope, id: cell.id,
                                                   title: localizedMetricName(kind: kind, id: cell.id), span: 2)
                                 .panelMetricSpan(2)
+                                .zIndex(1)
                         } else if cell.mergedThermal,
                            let temperature = metrics.first(where: { $0.name == "temperature" }) {
                             thermalPressureCell(thermal: cell.metric, temperature: temperature)
@@ -1957,13 +1949,13 @@ private func filteredNetworkMetrics(_ metrics: [MonitorMetric], summary: String)
     }
 }
 
-private func localizedMetricName(kind: MonitorKind, id: String) -> String {
+func localizedMetricName(kind: MonitorKind, id: String) -> String {
     let key = "metric.\(kind.rawValue).\(id)"
     let localized = String(localized: String.LocalizationValue(key))
     return localized == key ? id : localized
 }
 
-private func localizedMetricValue(kind: MonitorKind, metric: MonitorMetric) -> String {
+func localizedMetricValue(kind: MonitorKind, metric: MonitorMetric) -> String {
     switch (kind, metric.name) {
     case (.memory, "pressure"):
         return localizedMemoryPressure(metric.value)
@@ -2175,14 +2167,14 @@ struct NetworkGlassRow: View, Equatable {
 
                 HStack(spacing: 6) {
                     HStack(spacing: 6) {
-                        Text(String(localized: "kind.network") + ":")
+                        Text(String(localized: "kind.network"))
                             .monitorPanelMetricLabelFont()
-                            .foregroundStyle(theme.primaryText)
+                            .foregroundStyle(theme.secondaryText)
                             .lineLimit(1)
                             .monitorPanelModuleTitleSlot()
 
                         Text(localizedNetworkInterface(module.summary))
-                            .monitorPanelMonoFont(weight: .semibold)
+                            .monitorPanelReadingFont()
                             .foregroundStyle(theme.valueText)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -2331,15 +2323,15 @@ struct BatteryGlassRow: View, Equatable {
                 .help(isLowPowerMode ? String(localized: "panel.battery.low-power-on") : "")
 
                 HStack(spacing: 6) {
-                    Text(String(localized: "kind.battery") + ":")
+                    Text(String(localized: "kind.battery"))
                         .monitorPanelMetricLabelFont()
-                        .foregroundStyle(theme.primaryText)
+                        .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
                         .monitorPanelModuleTitleSlot()
 
                     Text(summaryText)
-                        .monitorPanelMonoFont(weight: .semibold)
+                        .monitorPanelReadingFont()
                         .foregroundStyle(theme.rowValueColor(for: module.mainRowValueTone()))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -2791,6 +2783,10 @@ extension Text {
             .kerning(tracking)
     }
 
+    func monitorPanelReadingFont() -> some View {
+        self.font(.body.weight(.semibold)).monospacedDigit()
+    }
+
     func monitorPanelMetricLabelFont() -> some View {
         self
             .font(.callout.weight(.medium))
@@ -3135,8 +3131,9 @@ private struct TopProcessList: View {
                         } trailing: {
                             HStack(spacing: 4) {
                                 Text(proc.valueText)
-                                    .monitorPanelMonoFont(.caption2, weight: .medium)
-                                    .foregroundStyle(theme.secondaryText)
+                                    .monitorPanelMonoFont(kind == .cpu ? .footnote : .caption2,
+                                                          weight: kind == .cpu ? .semibold : .medium)
+                                    .foregroundStyle(kind == .cpu ? theme.primaryText : theme.secondaryText)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .layoutPriority(1)
@@ -3622,7 +3619,7 @@ private struct BluetoothGlassRow: View, Equatable {
             )
             let innerWidth = max(0, naturalWidth - 2 * RowHeaderPillMetrics.horizontalPadding)
             let slots = max(0, Int((innerWidth + spacing) / (iconWidth + spacing)))
-            PairedHeaderReadings(theme: theme) {
+            PairedHeaderReadings(theme: theme, divided: false) {
                 ViewThatFits(in: .horizontal) {
                     ForEach((0...min(slots, devices.count)).reversed(), id: \.self) { visible in
                         HStack(spacing: spacing) {
@@ -3657,15 +3654,15 @@ private struct BluetoothGlassRow: View, Equatable {
                 ModuleHeaderIcon(image: module.kind.symbolImage, tint: tint, theme: theme)
 
                 HStack(spacing: 6) {
-                    Text("\(module.kind.title):")
+                    Text(module.kind.title)
                         .monitorPanelMetricLabelFont()
-                        .foregroundStyle(theme.primaryText)
+                        .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
                         .monitorPanelModuleTitleSlot()
 
                     Text(module.summary)
-                        .monitorPanelMonoFont(weight: .semibold)
-                        .foregroundStyle(theme.valueText)
+                        .font(devices.isEmpty ? .footnote : .body.weight(.semibold))
+                        .foregroundStyle(devices.isEmpty ? theme.captionText : theme.valueText)
                         .lineLimit(1)
                         .overlay(alignment: .trailing) {
                             RowExpandChevronHint(isVisible: !devices.isEmpty && isHeaderHovering,

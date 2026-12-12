@@ -6945,7 +6945,23 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启动时间"
+            "value": "运行时间"
+          }
+        }
+      }
+    },
+    "metric.cpu.usage-breakdown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User / System / Idle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户 / 系统 / 闲置"
           }
         }
       }

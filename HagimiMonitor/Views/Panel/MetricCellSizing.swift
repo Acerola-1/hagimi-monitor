@@ -186,6 +186,7 @@ extension StaticMetricSizing {
             "thermal-pressure.normal", "thermal-pressure.fair", "thermal-pressure.serious", "thermal-pressure.critical"
         ])),
         AuditEntry(kind: .cpu, name: "core-split", layout: .specialForm),
+        AuditEntry(kind: .cpu, name: CPUUsageGroup.id, layout: .specialForm),
         // GPU(bytes() 千进制两位小数,最宽形态在百 GB 内)
         AuditEntry(kind: .gpu, name: "usage", layout: .measured(WorstValue(number: "100%", unit: nil))),
         // 时钟态驻留是「档位 + 占比」的组合串,最宽形态 P15 100%;限频与功耗上限为百分比。

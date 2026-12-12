@@ -160,9 +160,7 @@ nonisolated enum MonitorKind: String, CaseIterable, Identifiable, Sendable {
             // 独立读取温度指标,不受面板合并影响。
             // P/E 合并为单一指标「P/E 核」,值为「82% / 35%」。
             return [
-                MetricSwitch(id: "system", title: String(localized: "metric.cpu.system"), isDefault: true),
-                MetricSwitch(id: "user", title: String(localized: "metric.cpu.user"), isDefault: true),
-                MetricSwitch(id: "idle", title: String(localized: "metric.cpu.idle"), isDefault: true),
+                MetricSwitch(id: CPUUsageGroup.id, title: String(localized: "metric.cpu.usage-breakdown"), isDefault: true),
                 MetricSwitch(id: "process-count", title: String(localized: "metric.cpu.process-count"), isDefault: true),
                 MetricSwitch(id: "uptime", title: String(localized: "metric.cpu.uptime"), isDefault: true),
                 MetricSwitch(id: "thermal-pressure", title: String(localized: "metric.cpu.thermal-pressure"), isDefault: true),
@@ -437,10 +435,10 @@ nonisolated struct CPUCoreGroupUsage: Identifiable, Equatable, Sendable {
 }
 
 /// CPU 逐核负载与分组占用(仅 CPU 模块有值)，供逐核圆环和分组占用行共享。
-/// 生产采样目前提供 P/E 两组；S 核只由显式调试预览提供。
+/// 核心类别取自拓扑，某组没有有效 tick 增量时保留其核心并省略汇总值。
 nonisolated struct CPUCoreDetail: Equatable, Sendable {
     let cores: [CPUCoreLoad]
-    let performanceUsage: Double
+    let performanceUsage: Double?
     let efficiencyUsage: Double?
     var superUsage: Double? = nil
 
@@ -449,7 +447,9 @@ nonisolated struct CPUCoreDetail: Equatable, Sendable {
         if let superUsage {
             result.append(CPUCoreGroupUsage(kind: .superCore, usage: superUsage))
         }
-        result.append(CPUCoreGroupUsage(kind: .performance, usage: performanceUsage))
+        if let performanceUsage {
+            result.append(CPUCoreGroupUsage(kind: .performance, usage: performanceUsage))
+        }
         if let efficiencyUsage {
             result.append(CPUCoreGroupUsage(kind: .efficiency, usage: efficiencyUsage))
         }

@@ -227,17 +227,16 @@ struct PanelGeometryTests {
 
         #expect(collapsedFrame.cardFrames["cpu"]?.origin.y == 0.0)
         #expect(collapsedFrame.cardFrames["cpu"]?.height == 34.0)
-        // 卡片间距 6pt
-        #expect(collapsedFrame.cardFrames["gpu"]?.origin.y == CGFloat(34 + 6))
+        // 主行与底栏均使用 4pt 间距
+        #expect(collapsedFrame.cardFrames["gpu"]?.origin.y == CGFloat(34 + 4))
         #expect(collapsedFrame.cardFrames["gpu"]?.height == 34.0)
 
-        // 底部按钮间距 6pt，位置为 34 + 6 + 34 + 6 = 80
-        #expect(collapsedFrame.cardFrames["__footer__"]?.origin.y == CGFloat(80))
+        #expect(collapsedFrame.cardFrames["__footer__"]?.origin.y == CGFloat(76))
         #expect(collapsedFrame.cardFrames["__footer__"]?.height == 34.0)
-        #expect(collapsedFrame.bodyDocumentHeight == CGFloat(80 + 34)) // 114
+        #expect(collapsedFrame.bodyDocumentHeight == CGFloat(76 + 34)) // 110
 
-        // 窗口总高度: topMargin(8) + header(34) + headerToBody(4) + body(114) + bottomMargin(6) = 166
-        #expect(collapsedFrame.windowContentSize.height == CGFloat(166))
+        #expect(PanelGeometrySolver.panelTopMargin == PanelGeometrySolver.headerToBodySpacing)
+        #expect(collapsedFrame.windowContentSize.height == CGFloat(162))
         #expect(collapsedFrame.windowContentSize.width == 340.0)
         #expect(!collapsedFrame.isCapped)
 
@@ -247,9 +246,9 @@ struct PanelGeometryTests {
             phases: ["cpu": 1.0, "gpu": 0]
         )
         #expect(expandedFrame.cardFrames["cpu"]?.height == 134.0)
-        #expect(expandedFrame.cardFrames["gpu"]?.origin.y == CGFloat(134 + 6))
-        #expect(expandedFrame.bodyDocumentHeight == CGFloat(114 + 100))
-        #expect(expandedFrame.windowContentSize.height == CGFloat(166 + 100))
+        #expect(expandedFrame.cardFrames["gpu"]?.origin.y == CGFloat(134 + 4))
+        #expect(expandedFrame.bodyDocumentHeight == CGFloat(110 + 100))
+        #expect(expandedFrame.windowContentSize.height == CGFloat(162 + 100))
     }
 
     @Test func solverEnforcesViewportCapAndMaintainsBottomMargin() {
@@ -547,13 +546,13 @@ struct PinnedPanelFooterTests {
         let bottom = PanelGeometrySolver.solve(snapshot: snapshot, phases: ["cpu": 1], scrollOffset: 10000)
         #expect(top.cardFrames["__footer__"] == bottom.cardFrames["__footer__"])
         #expect(top.bodyDocumentHeight == 334)
-        #expect(top.viewportHeight == 108)
+        #expect(top.viewportHeight == 110)
         #expect(top.cardFrames["__footer__"]?.maxY == 148)
-        #expect(bottom.scrollOffset == 226)
+        #expect(bottom.scrollOffset == 224)
         #expect(top.windowContentSize.height == 200)
         let closed = PanelGeometrySolver.solve(snapshot: snapshot, phases: [:])
         #expect(!closed.isCapped)
-        #expect(closed.cardFrames["__footer__"]?.minY == 40)
-        #expect(closed.windowContentSize.height == 126)
+        #expect(closed.cardFrames["__footer__"]?.minY == 38)
+        #expect(closed.windowContentSize.height == 124)
     }
 }

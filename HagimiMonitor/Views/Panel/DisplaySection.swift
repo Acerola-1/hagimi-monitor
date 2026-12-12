@@ -246,14 +246,14 @@ struct DisplaySection: View {
                                  tint: theme.palette.displayTint, theme: theme)
 
                 HStack(spacing: 6) {
-                    Text(String(localized: "kind.display") + ":")
+                    Text(String(localized: "kind.display"))
                         .monitorPanelMetricLabelFont()
-                        .foregroundStyle(theme.primaryText)
+                        .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
                         .monitorPanelModuleTitleSlot()
 
                     Text(summaryText)
-                        .monitorPanelMonoFont(weight: .semibold)
+                        .monitorPanelReadingFont()
                         .foregroundStyle(theme.valueText)
                         .lineLimit(1)
                         .overlay(alignment: .trailing) {
@@ -426,9 +426,9 @@ struct DisplaySection: View {
                                  tint: tint, theme: theme)
 
                 if showsDeviceReadings {
-                    Text(String(localized: "kind.display") + ":")
+                    Text(String(localized: "kind.display"))
                         .monitorPanelMetricLabelFont()
-                        .foregroundStyle(palette.primaryText)
+                        .foregroundStyle(palette.secondaryText)
                         .lineLimit(1)
                         .monitorPanelModuleTitleSlot()
 
@@ -446,14 +446,14 @@ struct DisplaySection: View {
                     .layoutPriority(2)
                 } else {
                     HStack(spacing: 6) {
-                        Text(String(localized: "kind.display") + ":")
+                        Text(String(localized: "kind.display"))
                             .monitorPanelMetricLabelFont()
-                            .foregroundStyle(palette.primaryText)
+                            .foregroundStyle(palette.secondaryText)
                             .lineLimit(1)
                             .monitorPanelModuleTitleSlot()
 
                         Text(connectionSummary)
-                            .monitorPanelRoundedFont(weight: .semibold)
+                            .monitorPanelReadingFont()
                             .foregroundStyle(palette.valueText)
                             .lineLimit(1)
                             .overlay(alignment: .trailing) {
@@ -1483,7 +1483,7 @@ private struct DisplayRowHeaderPills: View {
     let theme: MonitorPanelTheme
 
     var body: some View {
-        PairedHeaderReadings(theme: theme) {
+        PairedHeaderReadings(theme: theme, divided: readings.count == 2) {
             ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
                 DisplayBrightnessPill(title: reading.title, value: reading.value,
                                       isSingleReading: readings.count == 1, theme: theme)
@@ -1508,17 +1508,17 @@ private struct DisplayBrightnessPill: View {
         layout {
             Text(title)
                 .font(.system(size: RowHeaderPillMetrics.labelSize))
-                .foregroundStyle(theme.secondaryText.opacity(0.72))
+                .foregroundStyle(theme.captionText)
                 .lineLimit(1)
                 .frame(maxWidth: isSingleReading ? .infinity : nil)
             HStack(spacing: 2) {
                 Image(systemName: "sun.max")
                     .font(.system(size: 8, weight: .semibold))
-                Text(value)
+                Text(value == "--" ? "—" : value)
                     .font(.system(size: RowHeaderPillMetrics.valueSize, weight: .medium))
                     .monospacedDigit()
             }
-            .foregroundStyle(theme.secondaryText)
+            .foregroundStyle(theme.valueText)
             .frame(maxWidth: isSingleReading ? .infinity : nil)
         }
         .padding(.horizontal, RowHeaderPillMetrics.horizontalPadding)
