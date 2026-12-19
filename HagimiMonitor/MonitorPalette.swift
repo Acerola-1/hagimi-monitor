@@ -128,8 +128,14 @@ struct MonitorPalette {
         quickToolTint.opacity(isDark ? 0.16 : 0.10)
     }
 
+    /// 浅色分布条与图例共用较亮的暖色，独立于行头图标的深橙。
+    var cpuUserTint: Color {
+        if isDark { return moduleTint(for: .cpu) }
+        return Color(hex: preference == .vibrant ? 0xED883D : 0xDE8249)
+    }
+
     var cpuSystemTint: Color {
-        isDark ? Color(hex: 0xF58FAB) : Color(hex: 0xA43B53)
+        isDark ? Color(hex: 0xF58FAB) : Color(hex: 0xD86482)
     }
 
     func cpuClusterFill(_ tint: Color) -> LinearGradient {

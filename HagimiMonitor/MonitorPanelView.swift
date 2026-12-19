@@ -379,7 +379,7 @@ struct MonitorPanelView: View {
                                 }
                                 .buttonStyle(PanelFooterButtonStyle(theme: theme))
                             }
-                            .font(.footnote.weight(.medium))
+                            .font(.callout.weight(.medium))
                             .foregroundStyle(theme.secondaryText)
 
 
@@ -3131,9 +3131,8 @@ private struct TopProcessList: View {
                         } trailing: {
                             HStack(spacing: 4) {
                                 Text(proc.valueText)
-                                    .monitorPanelMonoFont(kind == .cpu ? .footnote : .caption2,
-                                                          weight: kind == .cpu ? .semibold : .medium)
-                                    .foregroundStyle(kind == .cpu ? theme.primaryText : theme.secondaryText)
+                                    .monitorPanelMonoFont(kind == .cpu ? .footnote : .caption2)
+                                    .foregroundStyle(kind == .cpu ? theme.primaryText : theme.valueText)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .layoutPriority(1)
@@ -3142,7 +3141,7 @@ private struct TopProcessList: View {
                                 // GPU 时间,空值(旧驱动/未上报)时不渲染。
                                 if let apiText = proc.apiText {
                                     Text(apiText)
-                                        .monitorPanelCaptionFont(.caption2)
+                                        .monitorPanelCaptionFont(.caption2, weight: .regular)
                                         .foregroundStyle(theme.captionText)
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
@@ -3319,8 +3318,7 @@ private struct RosettaBanner: View {
     }
 }
 
-/// 进程行“—”占位(单值列版,用于 CPU/内存):与真实行同结构(16pt 图标位 + 一行文本),
-/// 图标位留空、名称与数值位显淡色横杠,撑住高度并告知“空位”。
+/// 各进程榜的空位保持真实行高度，未列出进程时不显示读写或收发方向。
 private struct ProcessPlaceholderRow: View {
     let theme: MonitorPanelTheme
 
@@ -3979,24 +3977,7 @@ private struct ProcessRowView: View {
 
     var body: some View {
         if row.isPlaceholder {
-            HStack(spacing: 6) {
-                Color.clear
-                    .frame(width: 16, height: 16)
-                Text(row.name)
-                    .monitorPanelCaptionFont(.footnote)
-                    .foregroundStyle(theme.secondaryText.opacity(0.5))
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                HStack(spacing: 10) {
-                    metricColumn(symbol: "↑", value: row.upText)
-                    metricColumn(symbol: "↓", value: row.downText)
-                }
-                .foregroundStyle(theme.secondaryText.opacity(0.5))
-                .lineLimit(1)
-                .layoutPriority(1)
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
+            ProcessPlaceholderRow(theme: theme)
         } else {
             InteractiveProcessRow(
                 pid: pid_t(row.id),
@@ -4022,7 +4003,6 @@ private struct ProcessRowView: View {
                     metricColumn(symbol: "↑", value: row.upText)
                     metricColumn(symbol: "↓", value: row.downText)
                 }
-                .foregroundStyle(theme.secondaryText)
                 .lineLimit(1)
                 .layoutPriority(1)
             }
@@ -4033,8 +4013,10 @@ private struct ProcessRowView: View {
         HStack(spacing: 3) {
             Text(symbol)
                 .monitorPanelMonoFont(.caption2, weight: .medium)
+                .foregroundStyle(theme.captionText)
             Text(value)
-                .monitorPanelMonoFont(.caption2, weight: .medium)
+                .monitorPanelMonoFont(.caption2)
+                .foregroundStyle(theme.valueText)
                 .frame(width: 56, alignment: .trailing)
         }
     }

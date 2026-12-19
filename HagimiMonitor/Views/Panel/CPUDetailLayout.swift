@@ -110,7 +110,7 @@ struct CPUUsageStrip: View {
 
     private func tint(_ id: String) -> Color {
         switch id {
-        case "user": theme.moduleTint(for: .cpu)
+        case "user": theme.palette.cpuUserTint
         case "system": theme.palette.cpuSystemTint
         default: theme.captionText.opacity(0.35)
         }
