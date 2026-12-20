@@ -112,7 +112,7 @@ struct CPUUsageStrip: View {
         switch id {
         case "user": theme.palette.cpuUserTint
         case "system": theme.palette.cpuSystemTint
-        default: theme.captionText.opacity(0.35)
+        default: theme.palette.cpuIdleTint
         }
     }
 
@@ -140,10 +140,10 @@ struct CPUUsageStrip: View {
                     let title = localizedMetricName(kind: .cpu, id: metric.name)
                     HStack(spacing: 4) {
                         Circle().fill(tint(metric.name)).frame(width: 5, height: 5)
-                        Text(title).monitorPanelCaptionFont().foregroundStyle(theme.captionText)
+                        Text(title).monitorPanelCaptionFont().foregroundStyle(theme.secondaryText)
                         Text(localizedMetricValue(kind: .cpu, metric: metric))
-                            .font(.footnote.weight(.semibold)).monospacedDigit()
-                            .foregroundStyle(theme.valueText)
+                            .font(.subheadline.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(theme.primaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: i == 0 ? .leading : i == 1 ? .center : .trailing)
                 }

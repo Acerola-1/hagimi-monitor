@@ -140,7 +140,7 @@ struct UXAcceptanceRenderingTests {
             if let tracker = view as? CoreRingHoverRegion.TrackingView { return [tracker] }
             return view.subviews.flatMap { trackingViews($0) }
         }
-        let palette = MonitorPalette(preference: .vibrant, colorScheme: .dark)
+        let palette = MonitorPalette(colorScheme: .dark)
         let preview = ModuleRowPreview(kind: .cpu, metrics: MonitorKind.cpu.availableMetrics,
             memoryPressureMode: false, palette: palette, metricOrders: [:], batteryTab: .constant(.health))
         _ = try await capture(preview.frame(width: CGFloat(MonitorConstants.panelIdealWidth) - 12),
@@ -159,18 +159,16 @@ struct UXAcceptanceRenderingTests {
     }
 
     @Test func cpuPanelInAllAppearances() async throws {
-        for preference in [MonitorColorSchemePreference.vibrant, .balanced] {
-            for scheme in [ColorScheme.light, .dark] {
-                let palette = MonitorPalette(preference: preference, colorScheme: scheme)
-                let preview = ModuleRowPreview(kind: .cpu, metrics: MonitorKind.cpu.availableMetrics,
-                    memoryPressureMode: false, palette: palette, metricOrders: [:], batteryTab: .constant(.health))
-                let name = "panel-cpu-\(preference.rawValue)-\(scheme == .light ? "light" : "dark")"
-                let text = try await capture(preview.frame(width: CGFloat(MonitorConstants.panelIdealWidth) - 12),
-                                             name: name, scheme: scheme, width: 390, height: 290)
-                #expect(text.contains("12%"))
-                for id in CPUUsageGroup.ids + ["thermal-pressure", "uptime", "process-count"] {
-                    #expect(text.contains(localizedMetricName(kind: .cpu, id: id)))
-                }
+        for scheme in [ColorScheme.light, .dark] {
+            let palette = MonitorPalette(colorScheme: scheme)
+            let preview = ModuleRowPreview(kind: .cpu, metrics: MonitorKind.cpu.availableMetrics,
+                memoryPressureMode: false, palette: palette, metricOrders: [:], batteryTab: .constant(.health))
+            let name = "panel-cpu-\(scheme == .light ? "light" : "dark")"
+            let text = try await capture(preview.frame(width: CGFloat(MonitorConstants.panelIdealWidth) - 12),
+                                         name: name, scheme: scheme, width: 390, height: 290)
+            #expect(text.contains("12%"))
+            for id in CPUUsageGroup.ids + ["thermal-pressure", "uptime", "process-count"] {
+                #expect(text.contains(localizedMetricName(kind: .cpu, id: id)))
             }
         }
     }
@@ -181,21 +179,19 @@ struct UXAcceptanceRenderingTests {
         defer { defaults.removePersistentDomain(forName: domain) }
         let model = NativeReportViewModel(previewSnapshot: snapshot(), hardwareHasBattery: true, hardwareHasFans: true)
         defer { model.teardown() }
-        for preference in [MonitorColorSchemePreference.balanced, .vibrant] {
-            defaults.set(preference.rawValue, forKey: "settings.colorSchemePreference")
-            for scheme in [ColorScheme.light, .dark] {
-                let suffix = "\(preference.rawValue)-\(scheme == .light ? "light" : "dark")"
-                _ = try await capture(ReportCpuView(viewModel: model).defaultAppStorage(defaults), name: "cpu-" + suffix, scheme: scheme)
-                _ = try await capture(ReportGpuView(viewModel: model).defaultAppStorage(defaults), name: "gpu-" + suffix, scheme: scheme)
-                _ = try await capture(ReportMemoryView(viewModel: model).defaultAppStorage(defaults), name: "memory-" + suffix, scheme: scheme)
-                let palette = MonitorPalette(preference: preference, colorScheme: scheme)
-                let cores = CPUCoreDetail(cores: (0..<32).map {
-                    CPUCoreLoad(index: $0, usage: 20 + Double($0), kind: $0 < 8 ? .superCore : $0 < 24 ? .performance : .efficiency)
-                }, performanceUsage: 38, efficiencyUsage: 16, superUsage: 60)
-                _ = try await capture(CPUCoresDetail(detail: cores, theme: MonitorPanelTheme(palette: palette)),
-                    name: "cores-" + suffix, scheme: scheme, width: 340, height: 260)
-            }
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = "\(scheme == .light ? "light" : "dark")"
+            _ = try await capture(ReportCpuView(viewModel: model).defaultAppStorage(defaults), name: "cpu-" + suffix, scheme: scheme)
+            _ = try await capture(ReportGpuView(viewModel: model).defaultAppStorage(defaults), name: "gpu-" + suffix, scheme: scheme)
+            _ = try await capture(ReportMemoryView(viewModel: model).defaultAppStorage(defaults), name: "memory-" + suffix, scheme: scheme)
+            let palette = MonitorPalette(colorScheme: scheme)
+            let cores = CPUCoreDetail(cores: (0..<32).map {
+                CPUCoreLoad(index: $0, usage: 20 + Double($0), kind: $0 < 8 ? .superCore : $0 < 24 ? .performance : .efficiency)
+            }, performanceUsage: 38, efficiencyUsage: 16, superUsage: 60)
+            _ = try await capture(CPUCoresDetail(detail: cores, theme: MonitorPanelTheme(palette: palette)),
+                name: "cores-" + suffix, scheme: scheme, width: 340, height: 260)
         }
+        #expect(defaults.object(forKey: "settings.colorSchemePreference") == nil)
         for oldSnapshot in [false, true] {
             let failed = NativeReportViewModel(previewSnapshot: oldSnapshot ? snapshot() : nil,
                 hardwareHasBattery: true, hardwareHasFans: true, loadFailed: true)

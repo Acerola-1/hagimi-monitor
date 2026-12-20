@@ -33,7 +33,7 @@ private struct PanelHistoryChartSampleView: View {
     @State private var dark = false
 
     private var theme: MonitorPanelTheme {
-        MonitorPanelTheme(palette: MonitorPalette(preference: .vibrant, colorScheme: dark ? .dark : .light))
+        MonitorPanelTheme(palette: MonitorPalette(colorScheme: dark ? .dark : .light))
     }
 
     var body: some View {
@@ -94,7 +94,7 @@ private struct PanelHistoryChartSampleView: View {
         .padding(.vertical, RowHeaderPillMetrics.verticalPadding)
         .panelRowHeaderHeight()
         .background {
-            theme.rowGlassFill(for: kind)
+            theme.palette.cardFill
                 .clipShape(RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous))
         }
     }

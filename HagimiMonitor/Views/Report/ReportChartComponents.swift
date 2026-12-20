@@ -297,12 +297,12 @@ struct ReportTimeSeriesChart: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            HoverShape.card
                 .fill(Color(nsColor: .windowBackgroundColor).opacity(colorScheme == .dark ? 0.92 : 0.96))
                 .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 2)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            HoverShape.card
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
         }
     }

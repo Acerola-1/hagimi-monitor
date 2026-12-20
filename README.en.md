@@ -45,17 +45,9 @@
 
 ## Screenshots
 
-### Multi-Theme Color Schemes
+### Light and Dark Appearance
 
-HagimiMonitor includes a semantic Palette. Module colors, glass backgrounds, dividers, progress tracks, and status colors change consistently with the selected theme. It currently offers Balanced and Vibrant styles, fully adapted for light / dark mode.
-
-| Balanced · Dark | Balanced · Light |
-| --- | --- |
-| <img src="docs/images/en/panel-overview-balanced-dark.png" width="280" alt="Balanced dark theme"> | <img src="docs/images/en/panel-overview-balanced-light.png" width="280" alt="Balanced light theme"> |
-
-| Vibrant · Dark | Vibrant · Light |
-| --- | --- |
-| <img src="docs/images/en/panel-overview-vibrant-dark.png" width="280" alt="Vibrant dark theme"> | <img src="docs/images/en/panel-overview-vibrant-light.png" width="280" alt="Vibrant light theme"> |
+The panel combines a frosted gradient background with a single palette for modules, charts, and status indicators. Follow the system appearance or choose Light or Dark in Settings → General.
 
 ### Expand for Details
 
@@ -64,7 +56,7 @@ The default state stays compact. Click the menu bar item to expand complete deta
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/panel-details-vibrant-dark.png" />
-    <img src="docs/images/en/panel-details-vibrant-light.png" width="280" alt="Vibrant theme with a module expanded">
+    <img src="docs/images/en/panel-details-vibrant-light.png" width="280" alt="Example of an expanded module">
   </picture>
 </p>
 

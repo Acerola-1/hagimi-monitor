@@ -17,14 +17,12 @@ struct PowerPanelLayoutTests {
                 + 0.7152 * linear(rgb.greenComponent)
                 + 0.0722 * linear(rgb.blueComponent)
         }
-        let foreground = try luminance(MonitorPalette.selectedControlForeground)
-        for preference in [MonitorColorSchemePreference.balanced, .vibrant] {
-            for scheme in [ColorScheme.light, .dark] {
-                let palette = MonitorPalette(preference: preference, colorScheme: scheme)
-                let background = try luminance(palette.moduleTint(for: .battery))
-                let contrast = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
-                #expect(contrast >= 4.5)
-            }
+        for scheme in [ColorScheme.light, .dark] {
+            let palette = MonitorPalette(colorScheme: scheme)
+            let foreground = try luminance(palette.powerTabText)
+            let background = try luminance(palette.powerTabFill)
+            let contrast = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
+            #expect(contrast >= 4.5)
         }
     }
 
@@ -73,7 +71,7 @@ struct PowerPanelLayoutTests {
     @Test func productionRowsKeepHeaderAndFlowGeometryAtMinimumWidth() async throws {
         for state in ["charging", "on-battery", "maintain", "ac-power", "missing"] {
             for scheme: ColorScheme in [.light, .dark] {
-                let theme = MonitorPanelTheme(palette: MonitorPalette(preference: .balanced, colorScheme: scheme))
+                let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: scheme))
                 let readings = module(state)
                 let measurement = RowMeasurement()
                 let collapsed = BatteryGlassRow(module: readings, theme: theme)
@@ -105,7 +103,7 @@ struct PowerPanelLayoutTests {
             MonitorMetric(name: "ane-power", value: "0.0 W", numericValue: 0, unit: " W")
         ]
         for scheme: ColorScheme in [.light, .dark] {
-            let theme = MonitorPanelTheme(palette: MonitorPalette(preference: .balanced, colorScheme: scheme))
+            let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: scheme))
             let grid = MetricDetailGrid(metrics: metrics, kind: .battery, theme: theme,
                                         orderScope: .battery(.flow), showsSeparator: false)
                 .frame(width: 260)
@@ -119,7 +117,7 @@ struct PowerPanelLayoutTests {
 
     @Test func networkAndPowerHeadersShareTheSameGeometry() async throws {
         for scheme: ColorScheme in [.light, .dark] {
-            let theme = MonitorPanelTheme(palette: MonitorPalette(preference: .balanced, colorScheme: scheme))
+            let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: scheme))
             let network = MonitorModule(kind: .network, value: 0, summary: "Wi-Fi", metrics: [
                 MonitorMetric(name: "upload", value: "1024 KB/s"),
                 MonitorMetric(name: "download", value: "1024 MB/s")
@@ -168,10 +166,11 @@ struct PowerPanelLayoutTests {
             calendar.locale = Locale(identifier: language)
             formatter.calendar = calendar
             let duration = try #require(formatter.string(from: 9999 * 60))
-            let theme = MonitorPanelTheme(palette: MonitorPalette(preference: .balanced, colorScheme: .light))
+            let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: .light))
             for (statusKey, etaKey) in [
                 ("battery-state.charging", "panel.power-flow.eta-full"),
                 ("panel.power.discharging", "panel.power-flow.eta-empty"),
+                ("battery-state.insufficient", "panel.power-flow.eta-full"),
                 ("battery-state.insufficient", "panel.power-flow.optimized-protection")
             ] {
                 let status = try localized(statusKey, language)
@@ -207,7 +206,7 @@ struct PowerPanelLayoutTests {
         #expect(BatteryPowerPresentation(module: failed, enabledNames: Set(details.map(\.name)))
             .tabs(showPowerFlow: true) == [.flow])
         for scheme: ColorScheme in [.light, .dark] {
-            let theme = MonitorPanelTheme(palette: MonitorPalette(preference: .balanced, colorScheme: scheme))
+            let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: scheme))
             let row = BatteryGlassRow(module: failed, theme: theme, details: details, isExpanded: true)
                 .frame(width: MonitorConstants.panelMinWidth)
                 .environment(\.colorScheme, scheme)

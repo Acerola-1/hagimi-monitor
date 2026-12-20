@@ -5,9 +5,10 @@ enum RowHeaderPillMetrics {
     static let width: CGFloat = 70
     /// 维持原有读数槽尺寸，确保不同模块的两列数值对齐。
     static let height: CGFloat = 30
-    static let labelSize: CGFloat = 10
-    static let valueSize: CGFloat = 10
+    static let labelSize: CGFloat = 11
+    static let valueSize: CGFloat = labelSize
     static let horizontalPadding: CGFloat = 5
+    static let valueWidth = width - 2 * horizontalPadding
     static let verticalPadding = (MonitorConstants.panelRowHeaderHeight - height) / 2
     /// 右缘与上下留白等距。
     static let trailingPadding = verticalPadding

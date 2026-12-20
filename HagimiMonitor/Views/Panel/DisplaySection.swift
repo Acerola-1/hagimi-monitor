@@ -129,7 +129,7 @@ private struct DisplayDeviceHeader<Title: View, Action: View>: View {
                         .frame(minHeight: DisplayDeviceLayout.titleHeight, alignment: .leading)
                     if let subtitle {
                         Text(subtitle)
-                            .monitorPanelCaptionFont(.caption2, weight: .regular)
+                            .monitorPanelCaptionFont(weight: .regular)
                             .foregroundStyle(palette.captionText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -307,7 +307,7 @@ struct DisplaySection: View {
         .panelCardBrighten()
         .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.palette.displayGlassFill
+            theme.palette.cardFill
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             // 仅展开期间跟随插拔/分辨率变化;收起时不刷新,零额外开销。
@@ -602,7 +602,7 @@ struct DisplaySection: View {
         .panelCardBrighten()
         .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
                                borderColor: theme.cardBorderColor) {
-            palette.displayGlassFill
+            palette.cardFill
         }
     }
 
@@ -1012,7 +1012,7 @@ private struct DisplayInfoCard: View {
     private var title: some View {
         DisplayArchiveNameButton(name: display.name, palette: palette, expanded: archiveExpanded, action: toggleArchive) {
             Text(display.name)
-                .monitorPanelCaptionFont(.footnote, weight: .semibold)
+                .monitorPanelCaptionFont(weight: .semibold)
                 .foregroundStyle(palette.primaryText)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -1087,7 +1087,7 @@ struct DisplayArchiveCopyButton: View {
                     Image(systemName: justCopied ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 9.5, weight: .semibold))
                     Text(String(localized: justCopied ? "display.archive.copied" : "display.archive.copy"))
-                        .monitorPanelCaptionFont(.caption2)
+                        .monitorPanelCaptionFont()
                 }
                 .foregroundStyle(justCopied ? palette.severityTint(for: .calm) : palette.captionText)
                 .padding(.horizontal, 8)
@@ -1134,7 +1134,7 @@ struct DisplayArchiveGrid: View {
         VStack(alignment: .leading, spacing: MetricGridMetrics.rowSpacing) {
             grid(for: specRows)
             Text(String(localized: "display.archive.identity"))
-                .monitorPanelCaptionFont(.caption2)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(palette.captionText)
                 .padding(.top, 1)
             grid(for: identityRows)
@@ -1269,7 +1269,7 @@ private struct DisplayArchiveTile: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(label)
-                .monitorPanelCaptionFont(.caption2)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(palette.captionText)
                 .lineLimit(1)
                 .layoutPriority(1)
@@ -1277,7 +1277,7 @@ private struct DisplayArchiveTile: View {
             Spacer(minLength: 6)
 
             Text(value)
-                .monitorPanelMonoFont(.caption2, weight: .semibold)
+                .monitorPanelMonoFont(.subheadline, weight: .semibold)
                 .foregroundStyle(value == "--" ? palette.captionText : palette.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -1567,7 +1567,7 @@ private struct DisplayControlGroup: View {
                         }
                         if let connectionIssue {
                             Text(connectionIssue.message)
-                                .monitorPanelCaptionFont(.caption2).foregroundStyle(palette.secondaryText)
+                                .monitorPanelCaptionFont().foregroundStyle(palette.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.leading, DisplayDeviceLayout.textIndent)
                         }
@@ -1633,7 +1633,7 @@ private struct DisplayControlGroup: View {
 
     private var deviceName: some View {
         Text(display.name)
-            .monitorPanelCaptionFont(.footnote, weight: .semibold)
+            .monitorPanelCaptionFont(weight: .semibold)
             .foregroundStyle(palette.primaryText)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -1744,7 +1744,7 @@ private struct DisplayArchiveDetailContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MetricGridMetrics.rowSpacing) {
             Text(String(localized: "display.archive.basic"))
-                .monitorPanelCaptionFont(.caption2)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(palette.captionText)
             DisplayInfoBaseGrid(display: display, palette: palette)
             DisplayArchiveGrid(display: display, palette: palette)
@@ -1772,7 +1772,7 @@ private struct DisplayReadOnlyGroup: View {
                                 palette: palette, showsSeparator: showsSeparator, subtitle: display.summaryLine) {
                 DisplayArchiveNameButton(name: display.name, palette: palette, expanded: archiveExpanded, action: toggleArchive) {
                     Text(display.name)
-                        .monitorPanelCaptionFont(.footnote, weight: .semibold)
+                        .monitorPanelCaptionFont(weight: .semibold)
                         .foregroundStyle(palette.primaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -1851,13 +1851,13 @@ private struct DisplayControlSlider: View {
 
             if let value {
                 Text("\(Int(value.rounded()))%")
-                    .monitorPanelRoundedFont(.caption2, weight: .semibold)
+                    .monitorPanelRoundedFont(.subheadline, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(isEnabled ? palette.secondaryText : palette.captionText)
                     .frame(width: 34, alignment: .trailing)
             } else {
                 Text("--")
-                    .monitorPanelRoundedFont(.caption2, weight: .semibold)
+                    .monitorPanelRoundedFont(.subheadline, weight: .semibold)
                     .monospacedDigit()
                     .foregroundStyle(palette.captionText)
                     .frame(width: 34, alignment: .trailing)
@@ -1865,7 +1865,7 @@ private struct DisplayControlSlider: View {
 
             if let valueSource {
                 Text(valueSource)
-                    .monitorPanelRoundedFont(.caption2)
+                    .monitorPanelRoundedFont(.subheadline)
                     .foregroundStyle(palette.captionText)
                     .lineLimit(1)
                     .frame(width: 52, alignment: .trailing)
@@ -1900,7 +1900,7 @@ private struct DisplayEmptyState: View {
                 .frame(height: 1)
 
             Text(text)
-                .monitorPanelCaptionFont(.caption2)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(palette.captionText)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1934,7 +1934,7 @@ private struct DisplayConnectionAction: View {
         } label: {
             Label(title, systemImage: "power")
                 .labelStyle(.titleAndIcon)
-                .font(.caption2.weight(.semibold))
+                .font(.subheadline.weight(.semibold))
                 .opacity(entry?.isBusy == true ? 0 : 1)
                 .overlay {
                     if entry?.isBusy == true {
@@ -1962,7 +1962,7 @@ private struct DisplayDisconnectedGroup: View {
     var body: some View {
         DisplayDeviceHeader(systemImage: entry.record.identity.isBuiltIn ? "laptopcomputer" : "display",
                             palette: palette, showsSeparator: showsSeparator) {
-            Text(entry.record.name).monitorPanelCaptionFont(.footnote, weight: .semibold)
+            Text(entry.record.name).monitorPanelCaptionFont(weight: .semibold)
                 .foregroundStyle(palette.primaryText).lineLimit(1).truncationMode(.middle)
                 .help(entry.record.name)
         } action: {
@@ -1991,13 +1991,13 @@ private struct DisplayConnectionActionStyle: ButtonStyle {
             .foregroundStyle(isEnabled ? palette.secondaryText : palette.captionText.opacity(0.45))
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                HoverShape.control
                     .fill(isEnabled && isReconnect
                         ? accent.opacity(configuration.isPressed ? 0.25 : (isHovered ? 0.20 : 0.13))
                         : palette.trackFill)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                HoverShape.control
                     .strokeBorder(accent.opacity(isEnabled ? (isHovered ? 0.35 : 0.20) : 0.10), lineWidth: 0.5)
             }
             .opacity(configuration.isPressed ? 0.75 : 1)

@@ -107,14 +107,16 @@ struct CPUDetailLayoutTests {
                                                    performanceUsage: nil, efficiencyUsage: 10).clusterKey)
     }
 
-    @Test func vibrantPerformanceCoreIsBlueInBothAppearances() throws {
+    @Test func performanceAndEfficiencyCoresStayVioletAndBlueInBothAppearances() throws {
         for scheme in [ColorScheme.light, .dark] {
-            let palette = MonitorPalette(preference: .vibrant, colorScheme: scheme)
+            let palette = MonitorPalette(colorScheme: scheme)
             let p = try #require(NSColor(palette.performanceCoreTint).usingColorSpace(.sRGB))
             let e = try #require(NSColor(palette.efficiencyCoreTint).usingColorSpace(.sRGB))
-            #expect(p.blueComponent > p.redComponent + 0.25)
-            #expect(p.blueComponent > p.greenComponent)
-            #expect(e.greenComponent > e.blueComponent)
+            #expect(p.blueComponent > p.redComponent)
+            #expect(p.redComponent > p.greenComponent)
+            #expect(e.blueComponent > e.greenComponent)
+            #expect(e.greenComponent > e.redComponent)
+            #expect(e.greenComponent - e.redComponent > 0.20)
         }
     }
 }

@@ -106,12 +106,7 @@ struct MonitorPanelView: View {
     var body: some View {
         let _ = PanelLayoutCounters.shared.measure("panel-body")
         let _ = displaySectionMotionTicket
-        // theme 按 (preference, colorScheme) 缓存,避免每秒采样刷新时重建整棵 Color 树。
-        // 缓存返回稳定实例,Row 的 Equatable 比较可据此跳过未变化行。
-        let theme = ThemeCache.theme(
-            preference: store.settings.colorSchemePreference,
-            scheme: colorScheme
-        )
+        let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: colorScheme))
 
         CompatibleGlassContainer(spacing: 8, isLiquidGlassEnabled: false) {
 
@@ -504,7 +499,8 @@ struct MonitorPanelView: View {
             QuickPanelControlButton(
                 imageName: "xmark",
                 help: String(localized: "panel.close"),
-                tint: .red
+                tint: theme.palette.colorScheme == .dark ? theme.captionText : .red,
+                hoverTint: theme.palette.colorScheme == .dark ? Color(hex: 0xFF798D) : nil
             ) {
                 quickPanelPresentation.close()
             }
@@ -805,6 +801,7 @@ private struct QuickPanelControlButton: View {
     let imageName: String
     let help: String
     let tint: Color
+    var hoverTint: Color? = nil
     let action: () -> Void
 
     @State private var isHovering = false
@@ -814,9 +811,9 @@ private struct QuickPanelControlButton: View {
             Image(systemName: imageName)
                 .font(.caption.weight(.semibold))
                 .frame(width: 22, height: 22)
-                .contentShape(Circle())
+                .contentShape(HoverShape.control)
         }
-        .buttonStyle(QuickPanelControlButtonStyle(tint: tint, isHovering: isHovering))
+        .buttonStyle(QuickPanelControlButtonStyle(tint: isHovering ? (hoverTint ?? tint) : tint, isHovering: isHovering))
         .help(help)
         // 图标无文字,help 文案兼作 VoiceOver 标签。
         .accessibilityLabel(help)
@@ -827,13 +824,15 @@ private struct QuickPanelControlButton: View {
 private struct QuickPanelControlButtonStyle: ButtonStyle {
     let tint: Color
     let isHovering: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
-        let backgroundOpacity = configuration.isPressed ? 0.34 : (isHovering ? 0.18 : 0)
+        let hoverOpacity = colorScheme == .dark ? 0.09 : 0.18
+        let backgroundOpacity = configuration.isPressed ? 0.34 : (isHovering ? hoverOpacity : 0)
 
         configuration.label
             .foregroundStyle(tint)
-            .background(Circle().fill(tint.opacity(backgroundOpacity)))
+            .background(HoverShape.control.fill(tint.opacity(backgroundOpacity)))
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .animation(.easeOut(duration: 0.12), value: isHovering)
@@ -905,7 +904,7 @@ private struct PanelHeaderToolBadges: View {
     private func autoUnlockCountdown(deadline: Date) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Text(Self.remainingText(from: deadline, now: context.date))
-                .monitorPanelMonoFont(.caption2, weight: .medium)
+                .monitorPanelMonoFont(.subheadline, weight: .medium)
         }
     }
 
@@ -942,12 +941,10 @@ private struct MetricGlassRow: View, Equatable {
     var toggleExpansion: (() -> Void)?
     @State private var isHeaderHovering = false
 
-    // theme 完全由 (preference, colorScheme) 决定(见 ThemeCache),故只比这两个键字段;
     // 闭包不参与相等判定。未变化的行 == 成立时 SwiftUI 跳过整行重绘。
     static func == (lhs: MetricGlassRow, rhs: MetricGlassRow) -> Bool {
         guard lhs.isExpanded == rhs.isExpanded else { return false }
         guard lhs.module == rhs.module
-            && lhs.theme.palette.preference == rhs.theme.palette.preference
             && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme
             && lhs.detail == rhs.detail
             && lhs.pressureChartTint == rhs.pressureChartTint
@@ -1103,7 +1100,7 @@ private struct MetricGlassRow: View, Equatable {
         .panelCardBrighten()
         .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.rowGlassFill(for: module.kind)
+            theme.palette.cardFill
         }
     }
 
@@ -1256,8 +1253,7 @@ struct CPUCoresDetail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(shape.fill(theme.palette.cpuClusterFill(color)))
-        .overlay(shape.strokeBorder(color.opacity(0.22), lineWidth: 0.5).allowsHitTesting(false))
+        .background(shape.fill(theme.palette.coreSurface))
         .overlay {
             if let activeID = hoveredCore, let core = cores.first(where: { $0.index == activeID }) {
                 coreHoverBubbleOverlay(for: core, in: cores, color: color)
@@ -1303,14 +1299,14 @@ struct CPUCoresDetail: View {
                         .fill(color)
                         .frame(width: 5, height: 5)
                     Text(text)
-                        .monitorPanelMonoFont(.caption2, weight: .semibold)
+                        .monitorPanelMonoFont(.subheadline, weight: .semibold)
                         .foregroundStyle(theme.primaryText)
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1.5)
-                .background(.regularMaterial, in: Capsule(style: .continuous))
+                .background(.regularMaterial, in: HoverShape.compact)
                 .overlay(
-                    Capsule(style: .continuous)
+                    HoverShape.compact
                         .strokeBorder(theme.cardBorderColor, lineWidth: 0.5)
                 )
                 .shadow(color: Color.black.opacity(0.14), radius: 3, y: 1)
@@ -1326,7 +1322,7 @@ struct CPUCoresDetail: View {
     private func coreRing(for core: CPUCoreLoad, color: Color) -> some View {
         let value = "\(Int(core.usage.rounded()))%"
         let isHovered = hoveredCore == core.index
-        return CoreLoadRing(usage: core.usage, tint: color, track: theme.palette.cpuCoreTrack,
+        return CoreLoadRing(usage: core.usage, tint: color, track: theme.palette.detailTrack,
                             animatesUsage: isEnabled)
             .scaleEffect(isHovered ? 1.12 : 1.0)
             .animation(.easeOut(duration: 0.12), value: isHovered)
@@ -1346,7 +1342,7 @@ struct CPUCoresDetail: View {
                 .foregroundStyle(theme.secondaryText)
             Spacer(minLength: 0)
             Text(value)
-                .font(.footnote.weight(.semibold)).monospacedDigit()
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(theme.primaryText)
         }
         .help(full)
@@ -1582,7 +1578,7 @@ private struct CoreLoadRing: View {
             Circle()
                 .inset(by: CPUCoreRingMetrics.lineWidth / 2)
                 .trim(from: 0, to: max(0.001, min(1, usage / 100)))
-                .stroke(tint.gradient, style: StrokeStyle(lineWidth: CPUCoreRingMetrics.lineWidth, lineCap: .round))
+                .stroke(tint, style: StrokeStyle(lineWidth: CPUCoreRingMetrics.lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: CPUCoreRingMetrics.diameter, height: CPUCoreRingMetrics.diameter)
@@ -1603,9 +1599,6 @@ struct MetricDetailGrid: View {
     var cpuCoreDetail: CPUCoreDetail? = nil
     /// 是否在顶部绘制贯穿分隔线。电源等已有专属分区头组件的场景可关闭。
     var showsSeparator: Bool = true
-
-    private var labelStyle: Font.TextStyle { .footnote }
-    private var valueStyle: Font.TextStyle { .footnote }
 
     private var panelWidth: CGFloat {
         nativePanelContentWidth + 12
@@ -1750,7 +1743,7 @@ struct MetricDetailGrid: View {
         return insetCell(
             HStack(spacing: 4) {
                 Text(labelText)
-                    .monitorPanelCaptionFont(labelStyle)
+                    .monitorPanelCaptionFont()
                     .foregroundStyle(theme.captionText)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -1790,7 +1783,7 @@ struct MetricDetailGrid: View {
         let cell = insetCell(
             HStack(spacing: MetricGridMetrics.cellHStackSpacing) {
                 Text(labelText)
-                    .monitorPanelCaptionFont(labelStyle)
+                    .monitorPanelCaptionFont()
                     .foregroundStyle(theme.captionText)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -1818,7 +1811,7 @@ struct MetricDetailGrid: View {
         return AnyView(cell)
     }
 
-    /// 数值/单位两段组合:数字 mono bold 主角化,单位 caption 弱化;
+    /// 数值/单位两段组合:加粗数值使用等宽数字,单位 caption 弱化;
     /// `%` 紧贴数字且保持同字重同色彩,其余字母单位走后缀弱化;
     /// 无 unit 标记或后缀不匹配("--"、文本态、长值)时回退整串渲染,
     /// 整串回退走中部截断——SSID/IP/IPv6 等无界值保留中段可辨识部分。
@@ -1830,7 +1823,7 @@ struct MetricDetailGrid: View {
         let parts = splitValueUnit(text, unit: metric.unit)
         return HStack(alignment: .firstTextBaseline, spacing: 2) {
             Text(parts.number)
-                .monitorPanelMonoFont(valueStyle, weight: .bold)
+                .font(.subheadline.weight(.bold)).monospacedDigit()
                 .foregroundStyle(metricValueColor(metric))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -1838,7 +1831,7 @@ struct MetricDetailGrid: View {
                 .layoutPriority(2)
             if let unit = parts.unit {
                 Text(unit)
-                    .monitorPanelCaptionFont(labelStyle)
+                    .monitorPanelCaptionFont()
                     .foregroundStyle(theme.captionText)
                     .lineLimit(1)
                     .fixedSize()
@@ -1862,7 +1855,7 @@ struct MetricDetailGrid: View {
     private func wifiSignalCell(labelText: String, metric: MonitorMetric) -> some View {
         HStack(spacing: MetricGridMetrics.cellHStackSpacing) {
             Text(labelText)
-                .monitorPanelCaptionFont(labelStyle)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
                 .layoutPriority(1)
@@ -1908,7 +1901,7 @@ struct MetricDetailGrid: View {
     }
 }
 
-/// Wi-Fi 信号格:四根升序小柱,点亮数 = 信号等级,网络模块色;未点亮暗灰。
+/// Wi-Fi 信号格跟随面板的明暗外观，未点亮部分使用中性轨道色。
 struct WifiSignalBars: View {
     let level: Int
     @Environment(\.colorScheme) private var colorScheme
@@ -1916,12 +1909,13 @@ struct WifiSignalBars: View {
     private static let heights: [CGFloat] = [4, 6, 8, 11]
 
     var body: some View {
+        let palette = MonitorPalette(colorScheme: colorScheme)
         HStack(alignment: .bottom, spacing: 1.5) {
             ForEach(0..<4, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 1)
                     .fill(index < level
-                        ? Color(hex: 0x43A6A0)
-                        : Color.white.opacity(colorScheme == .dark ? 0.16 : 0.12))
+                        ? palette.moduleTint(for: .network)
+                        : palette.detailTrack)
                     .frame(width: 3, height: Self.heights[index])
             }
         }
@@ -2044,7 +2038,7 @@ private struct StorageVolumeRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     Text(volume.name)
-                        .monitorPanelCaptionFont(.footnote, weight: .semibold)
+                        .monitorPanelCaptionFont(weight: .semibold)
                         .foregroundStyle(theme.primaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -2053,7 +2047,7 @@ private struct StorageVolumeRow: View {
                     Spacer(minLength: 8)
 
                     Text("\(volume.clampedPercentage)%")
-                        .monitorPanelMonoFont(.footnote, weight: .semibold)
+                        .monitorPanelMonoFont(.subheadline, weight: .semibold)
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
                         .padding(.horizontal, 6)
@@ -2085,12 +2079,12 @@ private struct StorageVolumeStat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label)
-                .monitorPanelCaptionFont(.caption2)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
 
             Text(value)
-                .monitorPanelMonoFont(.footnote, weight: .semibold)
+                .monitorPanelMonoFont(.subheadline, weight: .semibold)
                 .foregroundStyle(theme.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -2136,7 +2130,6 @@ struct NetworkGlassRow: View, Equatable {
     static func == (lhs: NetworkGlassRow, rhs: NetworkGlassRow) -> Bool {
         guard lhs.isExpanded == rhs.isExpanded else { return false }
         guard lhs.module == rhs.module
-            && lhs.theme.palette.preference == rhs.theme.palette.preference
             && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme else { return false }
         if !lhs.isExpanded {
             return true
@@ -2236,7 +2229,7 @@ struct NetworkGlassRow: View, Equatable {
         .panelCardBrighten()
         .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.rowGlassFill(for: module.kind)
+            theme.palette.cardFill
         }
     }
 
@@ -2277,7 +2270,6 @@ struct BatteryGlassRow: View, Equatable {
     static func == (lhs: BatteryGlassRow, rhs: BatteryGlassRow) -> Bool {
         guard lhs.isExpanded == rhs.isExpanded else { return false }
         guard lhs.module == rhs.module
-            && lhs.theme.palette.preference == rhs.theme.palette.preference
             && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme else { return false }
         if !lhs.isExpanded {
             return true
@@ -2454,7 +2446,7 @@ struct BatteryGlassRow: View, Equatable {
         .panelCardBrighten()
         .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.rowGlassFill(for: module.kind)
+            theme.palette.cardFill
         }
         .panelBenchmarkCommands { command in
             guard case .batteryPage(let raw) = command, let page = BatteryPageTab(rawValue: raw) else { return }
@@ -2746,22 +2738,17 @@ private func parseLegacyExternalVolumes(_ context: String) -> [StorageVolumeInfo
 }
 
 /// 行卡白罩挂在 background,落在玻璃底与卡片内容之间——只提亮玻璃、不洗文字。
-/// 浓度取 `cardBrightenOpacity`:深色统一 1%,浅色 5%,避免把展开区重新抬白。
 private struct PanelCardBrightenModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.nativePanelOwnsCardBackdrop) private var ownsBackdrop
-    @Environment(\.panelReorderSettings) private var settings
 
     @ViewBuilder func body(content: Content) -> some View {
-        if ownsBackdrop { content }
-        else {
-        content
-            .background {
+        if ownsBackdrop {
+            content
+        } else {
+            content.background {
                 RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(MonitorPalette(
-                        preference: settings?.colorSchemePreference ?? .balanced,
-                        colorScheme: colorScheme
-                    ).cardBrightenOpacity))
+                    .fill(Color.white.opacity(MonitorPalette(colorScheme: colorScheme).cardBrightenOpacity))
                     .allowsHitTesting(false)
             }
         }
@@ -2793,7 +2780,7 @@ extension Text {
             .kerning(0.15)
     }
 
-    func monitorPanelCaptionFont(_ style: Font.TextStyle = .caption2, weight: Font.Weight = .medium) -> some View {
+    func monitorPanelCaptionFont(_ style: Font.TextStyle = .subheadline, weight: Font.Weight = .medium) -> some View {
         self
             .font(.system(style).weight(weight))
             .kerning(0.1)
@@ -2857,42 +2844,12 @@ struct MonitorPanelTheme {
     }
 
     @ViewBuilder
-    func rowGlassFill(for kind: MonitorKind) -> some View {
-        palette.rowGlassFill(for: kind)
-    }
-
     func rowSeparator(for kind: MonitorKind) -> Color {
         palette.rowSeparator(for: kind)
     }
 
     func badgeFill(for kind: MonitorKind) -> Color {
         palette.badgeFill(for: kind)
-    }
-}
-
-/// 按 `(偏好, 外观)` 缓存 MonitorPanelTheme。preference 只有 balanced/vibrant 两个值,
-/// colorScheme 只有 light/dark,最多 4 个组合,命中率近乎 100%,避免每帧重建整棵
-/// Color 树。访问仅发生在 MainActor(body 求值),无需加锁。
-@MainActor
-enum ThemeCache {
-    private struct Key: Hashable {
-        let preference: MonitorColorSchemePreference
-        let scheme: ColorScheme
-    }
-
-    private static var cache: [Key: MonitorPanelTheme] = [:]
-
-    static func theme(
-        preference: MonitorColorSchemePreference,
-        scheme: ColorScheme
-    ) -> MonitorPanelTheme {
-        let key = Key(preference: preference, scheme: scheme)
-        if let cached = cache[key] {
-            return cached
-        }
-        let theme = MonitorPanelTheme(palette: MonitorPalette(preference: preference, colorScheme: scheme))
-        cache[key] = theme
-        return theme
     }
 }
 
@@ -2926,7 +2883,7 @@ struct MetricCopyFeedback: ViewModifier {
                         Image(systemName: "checkmark")
                             .font(.system(size: 10, weight: .bold))
                         Text(String(localized: "panel.copied"))
-                            .monitorPanelCaptionFont(.footnote, weight: .semibold)
+                            .monitorPanelCaptionFont(weight: .semibold)
                             .lineLimit(1)
                     }
                     .foregroundStyle(tint)
@@ -3117,7 +3074,7 @@ private struct TopProcessList: View {
                                     .frame(width: 16, height: 16)
 
                                 Text(proc.name)
-                                    .monitorPanelCaptionFont(.footnote)
+                                    .monitorPanelCaptionFont()
                                     .foregroundStyle(theme.primaryText)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
@@ -3131,7 +3088,7 @@ private struct TopProcessList: View {
                         } trailing: {
                             HStack(spacing: 4) {
                                 Text(proc.valueText)
-                                    .monitorPanelMonoFont(kind == .cpu ? .footnote : .caption2)
+                                    .monitorPanelMonoFont(.subheadline)
                                     .foregroundStyle(kind == .cpu ? theme.primaryText : theme.valueText)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
@@ -3141,7 +3098,7 @@ private struct TopProcessList: View {
                                 // GPU 时间,空值(旧驱动/未上报)时不渲染。
                                 if let apiText = proc.apiText {
                                     Text(apiText)
-                                        .monitorPanelCaptionFont(.caption2, weight: .regular)
+                                        .monitorPanelCaptionFont(weight: .regular)
                                         .foregroundStyle(theme.captionText)
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
@@ -3327,11 +3284,11 @@ private struct ProcessPlaceholderRow: View {
             Color.clear
                 .frame(width: 16, height: 16)
             Text("—")
-                .monitorPanelCaptionFont(.footnote)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(theme.secondaryText.opacity(0.5))
             Spacer(minLength: 4)
             Text("—")
-                .monitorPanelMonoFont(.caption2, weight: .medium)
+                .monitorPanelMonoFont(.subheadline, weight: .medium)
                 .foregroundStyle(theme.secondaryText.opacity(0.5))
         }
         .padding(.horizontal, 4)
@@ -3572,7 +3529,6 @@ private struct BluetoothGlassRow: View, Equatable {
 
     static func == (lhs: BluetoothGlassRow, rhs: BluetoothGlassRow) -> Bool {
         lhs.module == rhs.module
-            && lhs.theme.palette.preference == rhs.theme.palette.preference
             && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme
             && lhs.isExpanded == rhs.isExpanded
     }
@@ -3658,8 +3614,8 @@ private struct BluetoothGlassRow: View, Equatable {
                         .lineLimit(1)
                         .monitorPanelModuleTitleSlot()
 
-                    Text(module.summary)
-                        .font(devices.isEmpty ? .footnote : .body.weight(.semibold))
+                    Text(devices.isEmpty ? "--" : module.summary)
+                        .font(devices.isEmpty ? .subheadline : .body.weight(.semibold))
                         .foregroundStyle(devices.isEmpty ? theme.captionText : theme.valueText)
                         .lineLimit(1)
                         .overlay(alignment: .trailing) {
@@ -3710,7 +3666,7 @@ private struct BluetoothGlassRow: View, Equatable {
         .panelCardBrighten()
         .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.rowGlassFill(for: module.kind)
+            theme.palette.cardFill
         }
     }
 }
@@ -3752,7 +3708,7 @@ struct BluetoothDeviceList: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(device.name)
-                                .font(.footnote.weight(.semibold))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(theme.primaryText)
                                 .fixedSize(horizontal: false, vertical: true)
 
@@ -3991,7 +3947,7 @@ private struct ProcessRowView: View {
                         .frame(width: 16, height: 16)
 
                     Text(row.name)
-                        .monitorPanelCaptionFont(.footnote)
+                        .monitorPanelCaptionFont()
                         .foregroundStyle(theme.primaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -4012,12 +3968,13 @@ private struct ProcessRowView: View {
     private func metricColumn(symbol: String, value: String) -> some View {
         HStack(spacing: 3) {
             Text(symbol)
-                .monitorPanelMonoFont(.caption2, weight: .medium)
+                .monitorPanelMonoFont(.subheadline, weight: .medium)
                 .foregroundStyle(theme.captionText)
             Text(value)
-                .monitorPanelMonoFont(.caption2)
+                .font(.system(size: RowHeaderPillMetrics.valueSize, weight: .medium))
+                .monospacedDigit()
                 .foregroundStyle(theme.valueText)
-                .frame(width: 56, alignment: .trailing)
+                .frame(width: RowHeaderPillMetrics.valueWidth, alignment: .trailing)
         }
     }
 }
@@ -4413,22 +4370,22 @@ private struct InteractiveProcessRow<Leading: View, Trailing: View>: View {
                         setPendingQuit(nil)
                     }
                     .buttonStyle(.plain)
-                    .font(.caption2.weight(.medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(theme.captionText)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
-                    .background(Capsule().fill(theme.trackFill))
+                    .background(HoverShape.compact.fill(theme.trackFill))
 
                     Button(String(localized: "panel.process.confirm-quit")) {
                         _ = ProcessActionHelper.terminate(pid: target.pid, expectedName: target.name)
                         setPendingQuit(nil)
                     }
                     .buttonStyle(.plain)
-                    .font(.caption2.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(theme.palette.severityTint(for: .critical))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(Capsule().fill(theme.palette.severityTint(for: .critical).opacity(0.14)))
+                    .background(HoverShape.compact.fill(theme.palette.severityTint(for: .critical).opacity(0.14)))
                 }
                 .fixedSize()
                 #endif
@@ -4437,7 +4394,7 @@ private struct InteractiveProcessRow<Leading: View, Trailing: View>: View {
                     Image(systemName: "checkmark")
                         .font(.system(size: 9, weight: .bold))
                     Text(String(localized: "panel.process.copied"))
-                        .monitorPanelCaptionFont(.caption2, weight: .semibold)
+                        .monitorPanelCaptionFont(weight: .semibold)
                 }
                 .foregroundStyle(theme.palette.severityTint(for: .calm))
                 .fixedSize()
@@ -4481,7 +4438,7 @@ private struct InteractiveProcessRow<Leading: View, Trailing: View>: View {
         .padding(.horizontal, 4)
         .padding(.vertical, 1)
         .background(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
+            HoverShape.control
                 .fill(theme.trackFill.opacity(isHovering || confirmingQuit ? 1 : 0))
         )
         .contentShape(Rectangle())
@@ -4567,7 +4524,7 @@ private struct ProcessQuickActionButton: View {
             Image(systemName: role.symbolName)
                 .font(.system(size: 8.5, weight: role.glyphWeight))
                 .frame(width: 16, height: 15)
-                .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .contentShape(HoverShape.compact)
         }
         .buttonStyle(
             ProcessQuickActionButtonStyle(
@@ -4606,7 +4563,7 @@ private struct ProcessQuickActionButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(glyphColor)
             .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                HoverShape.compact
                     .fill(baseTint.opacity(plateOpacity))
             )
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
@@ -4827,7 +4784,7 @@ struct DelayedTooltipOverlay: NSViewRepresentable {
             effect.blendingMode = .behindWindow
             effect.state = .active
             effect.wantsLayer = true
-            effect.layer?.cornerRadius = 6
+            effect.layer?.cornerRadius = HoverShape.controlRadius
             effect.layer?.masksToBounds = true
             effect.layer?.borderWidth = 0.5
 

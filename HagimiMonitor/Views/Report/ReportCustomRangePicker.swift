@@ -72,10 +72,10 @@ struct ReportCustomRangePicker: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 11, weight: .semibold))
                         .frame(width: 24, height: 24)
-                        .contentShape(Circle())
+                        .contentShape(HoverShape.control)
                 }
                 .buttonStyle(.plain)
-                .background(Circle().fill(Color.primary.opacity(0.05)))
+                .background(HoverShape.control.fill(Color.primary.opacity(0.05)))
 
                 Spacer()
 
@@ -91,10 +91,10 @@ struct ReportCustomRangePicker: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
                         .frame(width: 24, height: 24)
-                        .contentShape(Circle())
+                        .contentShape(HoverShape.control)
                 }
                 .buttonStyle(.plain)
-                .background(Circle().fill(Color.primary.opacity(0.05)))
+                .background(HoverShape.control.fill(Color.primary.opacity(0.05)))
                 .disabled(isCurrentOrFutureMonth)
                 .opacity(isCurrentOrFutureMonth ? 0.3 : 1.0)
             }
@@ -227,13 +227,13 @@ struct ReportCustomRangePicker: View {
                 rangeBandBackground(isStart: isStart, isEnd: isEnd)
             }
 
-            // 日期圆形按钮与文字
-            Circle()
+            // 日期选择和悬停预览共用同一轮廓
+            HoverShape.control
                 .fill(isStart || isEnd ? Color.accentColor : Color.clear)
                 .frame(width: 26, height: 26)
                 .overlay {
                     if isToday && !isStart && !isEnd {
-                        Circle()
+                        HoverShape.control
                             .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 1.2)
                     }
                 }

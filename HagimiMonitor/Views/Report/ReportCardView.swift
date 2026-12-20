@@ -11,10 +11,9 @@ struct ReportCardView<Content: View, Trailing: View>: View {
     @ViewBuilder let content: () -> Content
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("settings.colorSchemePreference") private var colorPreference = MonitorColorSchemePreference.vibrant.rawValue
 
     private var palette: ReportPalette {
-        ReportPalette(preference: MonitorColorSchemePreference(rawValue: colorPreference) ?? .vibrant, colorScheme: colorScheme)
+        ReportPalette(colorScheme: colorScheme)
     }
 
     init(

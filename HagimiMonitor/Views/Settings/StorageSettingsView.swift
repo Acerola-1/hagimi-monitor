@@ -166,8 +166,8 @@ struct StorageSettingsView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(backHovered ? Color.primary : Color.secondary)
                 .frame(width: 30, height: 30)
-                .background(Circle().fill(Color.secondary.opacity(backHovered ? 0.16 : 0.09)))
-                .contentShape(Circle())
+                .background(HoverShape.control.fill(Color.secondary.opacity(backHovered ? 0.16 : 0.09)))
+                .contentShape(HoverShape.control)
         }
         .buttonStyle(.plain)
         .onHover { backHovered = $0 }

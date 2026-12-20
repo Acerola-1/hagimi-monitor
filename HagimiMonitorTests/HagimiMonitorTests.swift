@@ -122,33 +122,27 @@ struct HagimiMonitorTests {
         #expect(networkAddressSummary([]) == "--")
     }
 
-    @Test func monitorColorSchemeDefaultsToVibrant() {
-        let defaults = UserDefaults(suiteName: "HagimiMonitorTests.colorScheme.default")!
-        defaults.removePersistentDomain(forName: "HagimiMonitorTests.colorScheme.default")
-
-        let settings = MonitorSettings(defaults: defaults)
-
-        #expect(settings.colorSchemePreference == .vibrant)
+    @Test func retiredPaletteDoesNotChangeAppearance() {
+        for value in ["balanced", "vibrant", "unknown"] {
+            let domain = "retired-palette-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: domain)!
+            defer { defaults.removePersistentDomain(forName: domain) }
+            defaults.set(value, forKey: "settings.colorSchemePreference")
+            defaults.set("dark", forKey: "settings.themePreference")
+            let settings = MonitorSettings(defaults: defaults)
+            #expect(settings.themePreference == .dark)
+            #expect(defaults.string(forKey: "settings.themePreference") == "dark")
+            #expect(defaults.object(forKey: "settings.colorSchemePreference") == nil)
+        }
     }
 
-    @Test func monitorColorSchemeLoadsPersistedValue() {
-        let defaults = UserDefaults(suiteName: "HagimiMonitorTests.colorScheme.persisted")!
-        defaults.removePersistentDomain(forName: "HagimiMonitorTests.colorScheme.persisted")
-        defaults.set(MonitorColorSchemePreference.balanced.rawValue, forKey: "settings.colorSchemePreference")
-
+    @Test func newSettingsDoNotCreateAPalettePreference() {
+        let domain = "new-palette-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
         let settings = MonitorSettings(defaults: defaults)
-
-        #expect(settings.colorSchemePreference == .balanced)
-    }
-
-    @Test func monitorColorSchemeFallsBackForUnknownValue() {
-        let defaults = UserDefaults(suiteName: "HagimiMonitorTests.colorScheme.unknown")!
-        defaults.removePersistentDomain(forName: "HagimiMonitorTests.colorScheme.unknown")
-        defaults.set("unknown", forKey: "settings.colorSchemePreference")
-
-        let settings = MonitorSettings(defaults: defaults)
-
-        #expect(settings.colorSchemePreference == .vibrant)
+        #expect(settings.themePreference == .system)
+        #expect(defaults.object(forKey: "settings.colorSchemePreference") == nil)
     }
 
     @Test func batteryAvailableMetricsExcludePowerFlowChain() {

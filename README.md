@@ -45,17 +45,9 @@
 
 ## 截图
 
-### 多主题配色
+### 浅色与深色外观
 
-HagimiMonitor 内置语义化 Palette，模块色、玻璃背景、分隔线、进度轨道和状态色会随主题统一变化。目前提供「平衡」与「活力」两套风格，并完整适配浅色 / 深色模式。
-
-| 平衡 · 深色 | 平衡 · 浅色 |
-| --- | --- |
-| <img src="docs/images/zh/panel-overview-balanced-dark.png" width="280" alt="平衡深色主题"> | <img src="docs/images/zh/panel-overview-balanced-light.png" width="280" alt="平衡浅色主题"> |
-
-| 活力 · 深色 | 活力 · 浅色 |
-| --- | --- |
-| <img src="docs/images/zh/panel-overview-vibrant-dark.png" width="280" alt="活力深色主题"> | <img src="docs/images/zh/panel-overview-vibrant-light.png" width="280" alt="活力浅色主题"> |
+主面板采用渐变毛玻璃背景，模块、图表和状态提示共用一套配色。你可以跟随系统外观，也可以在「设置 → 常规」中固定使用浅色或深色。
 
 ### 展开即见详情
 
@@ -64,7 +56,7 @@ HagimiMonitor 内置语义化 Palette，模块色、玻璃背景、分隔线、�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh/panel-details-vibrant-dark.png" />
-    <img src="docs/images/zh/panel-details-vibrant-light.png" width="280" alt="活力主题下展开的模块明细">
+    <img src="docs/images/zh/panel-details-vibrant-light.png" width="280" alt="展开的模块明细示例">
   </picture>
 </p>
 

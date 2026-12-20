@@ -2893,38 +2893,6 @@
         }
       }
     },
-    "color-scheme.balanced": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Balanced"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "平衡"
-          }
-        }
-      }
-    },
-    "color-scheme.vibrant": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vibrant"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "活力"
-          }
-        }
-      }
-    },
     "contextMenu.game-hud": {
       "localizations": {
         "en": {
@@ -9622,22 +9590,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "亮度"
-          }
-        }
-      }
-    },
-    "settings.color-scheme": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Color Scheme"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配色"
           }
         }
       }

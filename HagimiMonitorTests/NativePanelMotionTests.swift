@@ -276,7 +276,7 @@ struct NativePanelMotionTests {
         motion.geometryDidChange()
         for sample in try #require(motion.plan).samples {
             let footer = try #require(sample.frame.cardFrames["__footer__"])
-            #expect(abs(footer.minY - sample.frame.viewportHeight - PanelGeometrySolver.cardToCardSpacing) < 0.001)
+            #expect(abs(footer.minY - sample.frame.viewportHeight - PanelGeometrySolver.footerVerticalInset) < 0.001)
         }
         motion.suspend()
     }

@@ -72,8 +72,9 @@ struct SingleHostLayoutTests {
         @ObservedObject var state: MeasuredHeightState
 
         var body: some View {
+            let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: .light))
             Button("Settings") {}
-                .compatibleButtonStyle(minimumHeight: MonitorConstants.panelRowHeaderHeight)
+                .buttonStyle(PanelFooterButtonStyle(theme: theme))
                 .background(GeometryReader { geometry in
                     Color.clear
                         .onAppear { state.measuredHeight = geometry.size.height }
@@ -116,7 +117,7 @@ struct SingleHostLayoutTests {
         }
     }
 
-    @Test @MainActor func footerButtonBackgroundMeasuresToTheSharedHeight() async throws {
+    @Test @MainActor func footerButtonKeepsSharedHeightWithInsetHighlight() async throws {
         let state = MeasuredHeightState()
         let hosting = NSHostingView(rootView: FooterButtonFixture(state: state))
         hosting.sizingOptions = []

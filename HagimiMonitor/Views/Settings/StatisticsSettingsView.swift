@@ -53,7 +53,7 @@ struct StatisticsSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var palette: MonitorPalette {
-        MonitorPalette(preference: settings.colorSchemePreference, colorScheme: colorScheme)
+        MonitorPalette(colorScheme: colorScheme)
     }
 
     private var overview: StatisticsRecorder.Overview? { dataSource.overviews[range] }
@@ -918,10 +918,10 @@ private struct CoverageClockButton: View {
                 .foregroundStyle(isHovered || hoverPopover.isPresented ? .primary : .secondary)
                 .frame(width: 26, height: 26)
                 .background(
-                    Circle()
+                    HoverShape.control
                         .fill(Color.primary.opacity(isHovered || hoverPopover.isPresented ? 0.08 : 0))
                 )
-                .contentShape(Circle())
+                .contentShape(HoverShape.control)
         }
         .buttonStyle(.plain)
         .background(
@@ -1268,7 +1268,7 @@ private struct PressureStatusCell: View {
                 .padding(.vertical, 4)
                 .padding(.horizontal, 6)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    HoverShape.card
                         .fill(Color.primary.opacity(isBodyHovered || hoverPopover.isPresented ? 0.045 : 0))
                 )
                 .contentShape(Rectangle())
@@ -1513,10 +1513,10 @@ private struct WorkloadMetricCell: View {
             } label: {
                 cellContent(horizontalPadding: 10, verticalPadding: 7)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        HoverShape.card
                             .fill(Color.primary.opacity(isHovered || hoverPopover.isPresented ? 0.045 : 0))
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(HoverShape.card)
             }
             .buttonStyle(.plain)
             .background(

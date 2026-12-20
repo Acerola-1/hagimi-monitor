@@ -39,18 +39,8 @@ nonisolated enum MonitorConstants {
     static let panelChartWidth: CGFloat = 72
     static let panelChartHeight: CGFloat = 24
     static let panelChartInset: CGFloat = 2
-    static let rowCornerRadius = 14.0
-    /// 面板外框圆角:与行卡片/底部按钮同值,外轮廓弧度统一、观感更利落。
-    /// 留白 6pt 下转角间隙略宽于直边(约 8.5pt),为有意取舍,不遵循同心圆角 R_outer = R_inner + padding。
-    static let panelCornerRadius = 14.0
-
-    // MARK: - Row Glass Tint Fade
-    // 活力配色行 tint 的垂直衰减参数:行头 plateau 高度内保持满浓度承载模块辨识度,
-    // 其后线性衰减至 faint 不透明度,展开区小字落在近中性底上;收起的行高度小于
-    // plateau,整卡处于满浓度段,外观与均布 tint 无异。
-    static let rowTintPlateau = 46.0
-    static let rowTintFadeEnd = 128.0
-    static let rowTintFaintOpacity = 0.02
+    static let rowCornerRadius = 10.0
+    static let panelCornerRadius = 16.0
 
     // MARK: - Panel Expansion
     // SwiftUI 弹簧参数:内容高度 / chevron / 滚动揭示等所有展开相关动画。

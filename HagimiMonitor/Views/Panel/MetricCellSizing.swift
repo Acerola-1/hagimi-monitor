@@ -33,9 +33,8 @@ enum StaticMetricSizing {
     static let cellHorizontalSpacing: CGFloat =
         MetricGridMetrics.cellHStackSpacing + MetricGridMetrics.cellSpacerMinLength
 
-    /// 与渲染同规格的测量字体(SwiftUI .footnote 即 13pt;数字 mono bold、
-    /// 单位/标签 medium)。运行时判定已不再测量,这组字体供构建期审计
-    /// 与渲染口径对齐使用。
+    /// 网格使用 .subheadline 和等宽数字。审计保留 13pt 的保守上界，
+    /// 为字距和不同系统的字形差异预留空间，不参与运行时布局。
     static let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
     static let unitFont = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -269,7 +268,7 @@ nonisolated enum AccessoryDetailSizing {
     static let cornerRadius: CGFloat = MonitorConstants.rowCornerRadius / 2
     static let iconSize: CGFloat = 26
     static let labelSize: CGFloat = 11
-    static let statusSize: CGFloat = 10
+    static let statusSize: CGFloat = 11
     static let fanValueSize: CGFloat = 17
     static let valueUnitSpacing: CGFloat = 4
     /// 最窄面板减去外留白、展开区留白、分隔线和格内内衬。

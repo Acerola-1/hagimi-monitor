@@ -14,13 +14,12 @@ struct SettingsInteractionTests {
             let defaults = UserDefaults(suiteName: domain)!
             defer { defaults.removePersistentDomain(forName: domain) }
             defaults.set(oldValue, forKey: "settings.liquidGlassEnabled")
-            defaults.set(MonitorColorSchemePreference.balanced.rawValue, forKey: "settings.colorSchemePreference")
             let settings = MonitorSettings(defaults: defaults, loginItemStatus: { .notRegistered }, setLoginItemEnabled: { _ in })
             #expect(settings.liquidGlassEnabled == oldValue)
             #expect(defaults.bool(forKey: "settings.liquidGlassEnabled") == oldValue)
-            settings.colorSchemePreference = .vibrant
+            settings.themePreference = .dark
             #expect(defaults.bool(forKey: "settings.liquidGlassEnabled") == oldValue)
-            settings.colorSchemePreference = .balanced
+            settings.themePreference = .light
             #expect(defaults.bool(forKey: "settings.liquidGlassEnabled") == oldValue)
         }
     }

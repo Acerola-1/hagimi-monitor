@@ -78,7 +78,7 @@ struct PowerPagePicker: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     private static let inset: CGFloat = 2
-    private static let segmentRadius = CGFloat(MonitorConstants.rowCornerRadius / 2)
+    private static let segmentRadius = HoverShape.controlRadius
 
     var body: some View {
         HStack(spacing: 2) {
@@ -90,14 +90,14 @@ struct PowerPagePicker: View {
                     select(page)
                 } label: {
                     Text(page.title)
-                        .monitorPanelCaptionFont(.caption2, weight: selected ? .semibold : .medium)
-                        .foregroundStyle(selected ? theme.valueText : theme.captionText)
+                        .monitorPanelCaptionFont(weight: selected ? .semibold : .medium)
+                        .foregroundStyle(selected ? theme.palette.powerTabText : theme.secondaryText)
                         .fixedSize()
                         .frame(maxWidth: .infinity, minHeight: 22)
                         .background {
                             RoundedRectangle(cornerRadius: Self.segmentRadius)
-                                .fill(selected ? theme.badgeFill(for: .battery)
-                                      : hoveredPage == page ? theme.trackFill : .clear)
+                                .fill(selected ? theme.palette.powerTabFill
+                                      : hoveredPage == page ? theme.palette.powerTabHover : .clear)
                         }
                         .overlay {
                             RoundedRectangle(cornerRadius: Self.segmentRadius)
@@ -117,7 +117,7 @@ struct PowerPagePicker: View {
         .padding(Self.inset)
         .background {
             RoundedRectangle(cornerRadius: Self.segmentRadius + Self.inset)
-                .fill(theme.trackFill.opacity(contrast == .increased ? 1 : 0.45))
+                .fill(theme.palette.powerTabTrack)
         }
         .focusable(interactions: .edit)
         .focused($isFocused)
@@ -142,7 +142,7 @@ struct PowerPagePicker: View {
 
     private func outline(for page: BatteryPageTab) -> Color {
         guard selection == page else { return .clear }
-        if isFocused && !suppressFocusRing { return theme.moduleTint(for: .battery) }
+        if isFocused && !suppressFocusRing { return theme.primaryText }
         return contrast == .increased ? theme.valueText : .clear
     }
 

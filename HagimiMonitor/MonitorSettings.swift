@@ -43,22 +43,6 @@ enum AppThemePreference: String, CaseIterable, Identifiable {
     }
 }
 
-enum MonitorColorSchemePreference: String, CaseIterable, Identifiable {
-    case vibrant
-    case balanced
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .vibrant:
-            String(localized: "color-scheme.vibrant")
-        case .balanced:
-            String(localized: "color-scheme.balanced")
-        }
-    }
-}
-
 /// 内存卡片头部主显示指标:压力等级(默认)或使用率。
 /// 仅交换显示位置,不影响 severity / 负载环等由使用率驱动的逻辑。
 /// case 顺序即设置页分段选择器的展示顺序。
@@ -201,7 +185,6 @@ final class MonitorSettings: ObservableObject {
     @Published private(set) var launchAtLoginNeedsApproval = false
     @Published var languagePreference: AppLanguagePreference = .system
     @Published var themePreference: AppThemePreference = .system
-    @Published var colorSchemePreference: MonitorColorSchemePreference = .vibrant
     @Published var liquidGlassEnabled: Bool = false
     @Published var ringSource: HaloRingSource = .combined
     @Published var menuBarDisplayMode: MenuBarDisplayMode = .ring
@@ -333,8 +316,8 @@ final class MonitorSettings: ObservableObject {
         let languageRawValue = defaults.string(forKey: Keys.languagePreference) ?? AppLanguagePreference.system.rawValue
         languagePreference = AppLanguagePreference(rawValue: languageRawValue) ?? .system
 
-        let colorSchemeRawValue = defaults.string(forKey: Keys.colorSchemePreference) ?? MonitorColorSchemePreference.vibrant.rawValue
-        colorSchemePreference = MonitorColorSchemePreference(rawValue: colorSchemeRawValue) ?? .vibrant
+        // 旧配色方案已停用，保留独立设置的明暗外观。
+        defaults.removeObject(forKey: Keys.legacyColorSchemePreference)
         liquidGlassEnabled = defaults.bool(forKey: Keys.liquidGlassEnabled)
 
         ringSource = .combined
@@ -1146,13 +1129,6 @@ final class MonitorSettings: ObservableObject {
             }
             .store(in: &cancellables)
 
-        $colorSchemePreference
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.persist(newValue.rawValue, forKey: Keys.colorSchemePreference)
-            }
-            .store(in: &cancellables)
-
         $liquidGlassEnabled
             .dropFirst()
             .sink { [weak self] newValue in
@@ -1551,7 +1527,7 @@ final class MonitorSettings: ObservableObject {
 private enum Keys {
     static let themePreference = "settings.themePreference"
     static let languagePreference = "settings.languagePreference"
-    static let colorSchemePreference = "settings.colorSchemePreference"
+    static let legacyColorSchemePreference = "settings.colorSchemePreference"
     static let liquidGlassEnabled = "settings.liquidGlassEnabled"
     static let ringSource = "settings.ringSource"
     static let menuBarDisplayMode = "settings.menuBar.displayMode"

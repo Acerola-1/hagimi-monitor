@@ -73,7 +73,7 @@ struct ModuleRowPreview: View {
             }
         }
         .background(
-            palette.rowGlassFill(for: kind)
+            palette.cardFill
                 .clipShape(RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous))
         )
         .overlay(

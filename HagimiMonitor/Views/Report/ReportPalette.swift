@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// 原生报表统一调色板：基于 `MonitorPalette` 派生，保证明暗外观及活力/平衡主题全模块视觉一致。
+/// 原生报表统一调色板：基于 `MonitorPalette` 派生，与面板共用明暗外观。
 struct ReportPalette {
     let base: MonitorPalette
     let colorScheme: ColorScheme
 
-    init(preference: MonitorColorSchemePreference, colorScheme: ColorScheme) {
-        self.base = MonitorPalette(preference: preference, colorScheme: colorScheme)
+    init(colorScheme: ColorScheme) {
+        self.base = MonitorPalette(colorScheme: colorScheme)
         self.colorScheme = colorScheme
     }
 
