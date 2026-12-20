@@ -1,22 +1,18 @@
 ## 更新内容
 
-### 修复
-
-- 修复等待蓝牙授权时可能卡住启动的问题。
-
 ### 优化与体验
 
-- 降低主面板展开时的内存峰值，减少菜单栏和收起态 CPU 明细的重复更新。
-- 缩短 CPU、GPU 进程排行的首次等待时间，加快菜单栏悬停摘要的显示。
+- 主面板统一使用渐变毛玻璃配色，移除「平衡」和「活力」选项。仍可跟随系统或选择浅色、深色外观。
+- 放大展开区文字，提升深色模式下的对比度，让 CPU 核心分组、占用分布和电源分页更易读。
+- 统一悬停高亮的圆角。蓝牙未连接设备时显示 `--`。
+- 实时进程排行排除 HagimiMonitor 自身，GPU 排行可显示占用低于 0.1% 的进程。
 
 ### English
 
-### Fixes
-
-- Fixed a startup stall while waiting for Bluetooth permission.
-
 ### Improvements
 
-- Lowered peak memory when opening the main panel and reduced unnecessary updates in the menu bar and collapsed CPU details.
-- Made CPU and GPU process rankings appear sooner and sped up the menu bar hover summary.
+- Replaced Balanced and Vibrant with one frosted gradient palette. You can still follow the system appearance or choose Light or Dark.
+- Enlarged detail text and improved dark mode contrast. CPU core groups, usage breakdowns, and power tabs are easier to read.
+- Standardized hover highlights. Bluetooth now shows `--` when no devices are connected.
+- Live process rankings now exclude HagimiMonitor and show GPU activity below 0.1%.
 
