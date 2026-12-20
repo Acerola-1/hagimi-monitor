@@ -3,38 +3,34 @@
     <channel>
         <title>HagimiMonitorDirect</title>
         <item>
-            <title>1.8.5</title>
-            <pubDate>Thu, 03 Dec 2026 00:41:02 +0000</pubDate>
-            <sparkle:version>110</sparkle:version>
-            <sparkle:shortVersionString>1.8.5</sparkle:shortVersionString>
+            <title>1.8.6</title>
+            <pubDate>Sun, 20 Dec 2026 16:53:00 +0000</pubDate>
+            <sparkle:version>111</sparkle:version>
+            <sparkle:shortVersionString>1.8.6</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description><![CDATA[<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;padding:8px;}pre{white-space:pre-wrap;}</style></head><body><pre>
 ## 更新内容
 
-### 修复
-
-- 修复等待蓝牙授权时可能卡住启动的问题。
-
 ### 优化与体验
 
-- 降低主面板展开时的内存峰值，减少菜单栏和收起态 CPU 明细的重复更新。
-- 缩短 CPU、GPU 进程排行的首次等待时间，加快菜单栏悬停摘要的显示。
+- 主面板统一使用渐变毛玻璃配色，移除「平衡」和「活力」选项。仍可跟随系统或选择浅色、深色外观。
+- 放大展开区文字，提升深色模式下的对比度，让 CPU 核心分组、占用分布和电源分页更易读。
+- 统一悬停高亮的圆角。蓝牙未连接设备时显示 `--`。
+- 实时进程排行排除 HagimiMonitor 自身，GPU 排行可显示占用低于 0.1% 的进程。
 
 ### English
 
-### Fixes
-
-- Fixed a startup stall while waiting for Bluetooth permission.
-
 ### Improvements
 
-- Lowered peak memory when opening the main panel and reduced unnecessary updates in the menu bar and collapsed CPU details.
-- Made CPU and GPU process rankings appear sooner and sped up the menu bar hover summary.
+- Replaced Balanced and Vibrant with one frosted gradient palette. You can still follow the system appearance or choose Light or Dark.
+- Enlarged detail text and improved dark mode contrast. CPU core groups, usage breakdowns, and power tabs are easier to read.
+- Standardized hover highlights. Bluetooth now shows `--` when no devices are connected.
+- Live process rankings now exclude HagimiMonitor and show GPU activity below 0.1%.
 
 </pre></body></html>
 ]]></description>
-            <enclosure url="https://github.com/Acerola-1/hagimi-monitor/releases/download/v1.8.5/HagimiMonitor-v1.8.5.zip" length="6622469" type="application/octet-stream" sparkle:edSignature="hPmgEAWhl+XIogIH6VNyZydPGsqb5RARpiyvBEe0ws3vcrijgTdEh6cIV2CtHd5DqdXCLYotlKCziAITVAQIBA=="/>
+            <enclosure url="https://github.com/Acerola-1/hagimi-monitor/releases/download/v1.8.6/HagimiMonitor-v1.8.6.zip" length="6618542" type="application/octet-stream" sparkle:edSignature="Dh+ESl3mhrAuI0JgjS0wGZ4XnLprrzYr84jI5npQBuquhH8HwpKZSzvrAQ6mtBGSX/LqSgehcwF3TuCEpyzDBQ=="/>
         </item>
     </channel>
 </rss>
