@@ -59,30 +59,18 @@ enum PanelOrderCatalog {
         if scope == .modules { return ids(for: scope) }
         let kind = scope.moduleKind!
         let candidates = ids(for: scope)
+        if kind == .cpu {
+            // 时间分布整行排序，进程数独立于可关闭的排行榜。
+            let order = CPUUsageGroup.defaultOrder
+            return order.filter { candidates.contains($0) } + candidates.filter { !order.contains($0) }
+        }
         let source = kind == .network
             ? networkDetailMetricOrder.filter { candidates.contains($0) }
                 + candidates.filter { !networkDetailMetricOrder.contains($0) }
             : candidates
-        #if DISPLAY_CONTROL
-        let mergesThermal = kind == .cpu
-        #else
-        let mergesThermal = false
-        #endif
-        let short = source.filter {
-            !StaticMetricSizing.isFullRow(kind: kind, name: $0)
-                && !(mergesThermal && $0 == "thermal-pressure")
-        }
-        let thermal = mergesThermal && source.contains("thermal-pressure")
-            ? ["thermal-pressure"] : []
-        let full = source.filter {
-            StaticMetricSizing.isFullRow(kind: kind, name: $0)
-                && !(mergesThermal && $0 == "thermal-pressure")
-        }
-        // 逐核展示替代 core-split 指标格时沿用同一个 ID；默认仍位于网格顶部。
-        if kind == .cpu, candidates.contains("core-split") {
-            return ["core-split"] + (short + thermal + full).filter { $0 != "core-split" }
-        }
-        return short + thermal + full
+        let short = source.filter { !StaticMetricSizing.isFullRow(kind: kind, name: $0) }
+        let full = source.filter { StaticMetricSizing.isFullRow(kind: kind, name: $0) }
+        return short + full
     }
 }
 

@@ -8,7 +8,7 @@ struct GeneralSettingsView: View {
     @ObservedObject var settings: MonitorSettings
     @ObservedObject var store: MonitorStore
 
-    /// 外观组三个分段选择器的统一宽度:宽度由内容自适应时,各行段宽分布
+    /// 外观组分段选择器的统一宽度:宽度由内容自适应时,各行段宽分布
     /// 不同(如「English」与「浅色」字宽差异)导致分段边界错开,视觉不对齐。
     private static let segmentedPickerWidth: CGFloat = 220
 
@@ -62,19 +62,6 @@ struct GeneralSettingsView: View {
                     Picker(String(localized: "settings.theme"), selection: $settings.themePreference) {
                         ForEach(AppThemePreference.allCases) { theme in
                             Text(theme.title).tag(theme)
-                        }
-                    }
-                    .labelsHidden()
-                    .compatibleTabPickerStyle()
-                    .frame(width: Self.segmentedPickerWidth)
-                }
-
-                SettingsDivider()
-
-                SettingsRow(title: String(localized: "settings.color-scheme")) {
-                    Picker(String(localized: "settings.color-scheme"), selection: $settings.colorSchemePreference) {
-                        ForEach(MonitorColorSchemePreference.allCases) { colorScheme in
-                            Text(colorScheme.title).tag(colorScheme)
                         }
                     }
                     .labelsHidden()

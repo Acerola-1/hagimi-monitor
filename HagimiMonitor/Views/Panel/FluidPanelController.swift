@@ -411,7 +411,7 @@ final class StatusItemHoverTooltipController {
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 5
+        effect.layer?.cornerRadius = HoverShape.controlRadius
         effect.layer?.cornerCurve = .continuous
         effect.layer?.masksToBounds = true
 

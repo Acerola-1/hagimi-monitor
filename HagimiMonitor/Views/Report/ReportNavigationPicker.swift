@@ -42,17 +42,11 @@ struct ReportNavigationPicker<Selection: Hashable>: View {
         }
 
         var outerCornerRadius: CGFloat {
-            switch self {
-            case .compact: return 7.5
-            case .regular: return 8.5
-            }
+            thumbCornerRadius + 2
         }
 
         var thumbCornerRadius: CGFloat {
-            switch self {
-            case .compact: return 5.5
-            case .regular: return 6.5
-            }
+            self == .compact ? HoverShape.compactRadius : HoverShape.controlRadius
         }
     }
 

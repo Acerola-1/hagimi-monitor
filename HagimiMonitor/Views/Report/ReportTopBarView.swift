@@ -13,10 +13,9 @@ struct ReportTopBarView: View {
     @State private var copiedHardwareSheet: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("settings.colorSchemePreference") private var colorPreference = MonitorColorSchemePreference.vibrant.rawValue
 
     private var palette: ReportPalette {
-        ReportPalette(preference: MonitorColorSchemePreference(rawValue: colorPreference) ?? .vibrant, colorScheme: colorScheme)
+        ReportPalette(colorScheme: colorScheme)
     }
 
     var body: some View {
@@ -242,7 +241,7 @@ struct ReportTopBarView: View {
                 }
             }
             .frame(width: 26, height: 26)
-            .background(Circle().fill(Color.primary.opacity(0.06)))
+            .background(HoverShape.control.fill(Color.primary.opacity(0.06)))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -351,9 +350,9 @@ private struct ReportToolbarCircleButton: View {
                 .font(.system(size: size <= 24 ? 10 : 12, weight: .medium))
                 .frame(width: size, height: size)
                 .background(
-                    Circle().fill(Color.primary.opacity(isHovered && !isDisabled ? 0.12 : 0.06))
+                    HoverShape.control.fill(Color.primary.opacity(isHovered && !isDisabled ? 0.12 : 0.06))
                 )
-                .contentShape(Circle())
+                .contentShape(HoverShape.control)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

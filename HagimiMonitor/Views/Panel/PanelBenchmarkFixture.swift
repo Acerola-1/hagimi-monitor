@@ -84,6 +84,7 @@ struct PanelBenchmarkInputs {
         let index: Int
         let usage: Double
         let performance: Bool
+        let kind: CPUCoreKind?
     }
 
     private struct Module: Codable {
@@ -99,6 +100,7 @@ struct PanelBenchmarkInputs {
         let cores: [Core]?
         let performanceUsage: Double?
         let efficiencyUsage: Double?
+        let superUsage: Double?
         let placeholder: Bool
 
         init(_ source: MonitorModule) {
@@ -111,18 +113,21 @@ struct PanelBenchmarkInputs {
             pressure = source.pressure?.rawValue
             pressureValue = source.pressureValue
             pressureSamples = source.pressureSamples
-            cores = source.cpuCoreDetail?.cores.map { Core(index: $0.index, usage: $0.usage, performance: $0.isPerformance) }
+            cores = source.cpuCoreDetail?.cores.map { Core(index: $0.index, usage: $0.usage, performance: $0.isPerformance, kind: $0.kind) }
             performanceUsage = source.cpuCoreDetail?.performanceUsage
             efficiencyUsage = source.cpuCoreDetail?.efficiencyUsage
+            superUsage = source.cpuCoreDetail?.superUsage
             placeholder = source.isPlaceholder
         }
 
         var value: MonitorModule? {
             guard let kind = MonitorKind(rawValue: kind) else { return nil }
-            let cpu = cores.flatMap { cores -> CPUCoreDetail? in
-                guard let performanceUsage else { return nil }
-                return CPUCoreDetail(cores: cores.map { CPUCoreLoad(index: $0.index, usage: $0.usage, isPerformance: $0.performance) },
-                    performanceUsage: performanceUsage, efficiencyUsage: efficiencyUsage)
+            let cpu = cores.map { cores in
+                // 旧夹具仅记录 P/E 布尔值，新夹具按拓扑恢复各簇和缺失读数。
+                CPUCoreDetail(cores: cores.map {
+                    CPUCoreLoad(index: $0.index, usage: $0.usage,
+                                kind: $0.kind ?? ($0.performance ? .performance : .efficiency))
+                }, performanceUsage: performanceUsage, efficiencyUsage: efficiencyUsage, superUsage: superUsage)
             }
             return MonitorModule(kind: kind, context: context, value: reading, summary: summary,
                 metrics: metrics.map { MonitorMetric(name: $0.name, value: $0.value, numericValue: $0.number, unit: $0.unit) },

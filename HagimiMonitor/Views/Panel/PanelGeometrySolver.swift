@@ -4,11 +4,11 @@ import Foundation
 /// 纯几何求解器：根据 GeometrySnapshot 与当前运动相位，集中计算所有尺寸、位置与视口。
 /// 无副作用、无 SwiftUI 视图依赖、无状态存储，可在任意线程或测试中独立运行。
 enum PanelGeometrySolver {
-    nonisolated static let panelTopMargin: CGFloat = 8
-    nonisolated static let headerToBodySpacing: CGFloat = 4
-    nonisolated static let cardToCardSpacing: CGFloat = 6
+    nonisolated static let panelTopMargin: CGFloat = 6
+    nonisolated static let headerToBodySpacing: CGFloat = panelTopMargin
+    nonisolated static let cardToCardSpacing: CGFloat = 4
     nonisolated static let childCardSpacing: CGFloat = 6
-    nonisolated static let panelBottomMargin: CGFloat = 6
+    nonisolated static let footerVerticalInset: CGFloat = 2
 
     /// 求解一次完整布局帧。
     static func solve(
@@ -73,11 +73,10 @@ enum PanelGeometrySolver {
         }
 
         let moduleDocumentHeight = currentY
-        // 底部操作区可独立于滚动文档，未封顶时保留原来的间距。
+        // 底栏上下留白对称，模块全部隐藏时不额外叠加上间距。
+        let footerGap = snapshot.orderedTopLevelIDs.isEmpty ? 0 : footerVerticalInset
         if snapshot.footerHeight > 0 {
-            if !snapshot.orderedTopLevelIDs.isEmpty {
-                currentY += cardToCardSpacing
-            }
+            currentY += footerGap
             let footerFrame = CGRect(
                 x: 0,
                 y: currentY,
@@ -88,15 +87,14 @@ enum PanelGeometrySolver {
             currentY += snapshot.footerHeight
         }
 
-        let footerSpace = snapshot.footerHeight > 0
-            ? snapshot.footerHeight + (snapshot.orderedTopLevelIDs.isEmpty ? 0 : cardToCardSpacing) : 0
+        let footerSpace = currentY - moduleDocumentHeight
         let bodyDocumentHeight = snapshot.pinsFooter ? moduleDocumentHeight : currentY
         let cap = max(0, snapshot.availableViewportCap - (snapshot.pinsFooter ? footerSpace : 0))
         let isCapped = bodyDocumentHeight > cap
         let viewportHeight = isCapped ? cap : bodyDocumentHeight
 
         if snapshot.pinsFooter, var footer = cardFrames["__footer__"] {
-            footer.origin.y = viewportHeight + (snapshot.orderedTopLevelIDs.isEmpty ? 0 : cardToCardSpacing)
+            footer.origin.y = viewportHeight + footerGap
             cardFrames["__footer__"] = footer
         }
         let totalWindowHeight = snapshot.chromeStyle.topInset

@@ -81,12 +81,17 @@ nonisolated final class NetworkDeltaCursor: @unchecked Sendable {
     /// 后台采样网络流量最高的 N 个进程。
     /// 使用 `nettop -P -L 1 -n` 获取每个进程的上下行字节，维护快照计算速率（字节/秒）。
     /// 返回的 RawNetworkProcess 不含图标——图标由主线程 enrichNetwork(_:) 补齐。
-    func sampleOutcome(limit: Int, includeSystemProcesses: Bool) -> NetworkSampleOutcome {
+    func sampleOutcome(
+        limit: Int,
+        includeSystemProcesses: Bool,
+        excludedPID: pid_t? = nil
+    ) -> NetworkSampleOutcome {
         consume(
             csvOutput: runNettop(),
             at: Date(),
             limit: limit,
-            includeSystemProcesses: includeSystemProcesses
+            includeSystemProcesses: includeSystemProcesses,
+            excludedPID: excludedPID
         )
     }
 
@@ -96,7 +101,8 @@ nonisolated final class NetworkDeltaCursor: @unchecked Sendable {
         csvOutput: String?,
         at now: Date,
         limit: Int,
-        includeSystemProcesses: Bool
+        includeSystemProcesses: Bool,
+        excludedPID: pid_t? = nil
     ) -> NetworkSampleOutcome {
         guard let output = csvOutput, !output.isEmpty else {
             return .failed
@@ -178,7 +184,12 @@ nonisolated final class NetworkDeltaCursor: @unchecked Sendable {
 
         for (groupKey, group) in groups {
             let path = executablePath(for: groupKey)
-            if isSystemProcessPath(path, includeSystemProcesses: includeSystemProcesses) {
+            if shouldExcludeTopProcess(
+                pid: groupKey,
+                path: path,
+                includeSystemProcesses: includeSystemProcesses,
+                excludedPID: excludedPID
+            ) {
                 continue
             }
 

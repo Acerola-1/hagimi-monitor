@@ -189,7 +189,7 @@ struct MetricWidthAuditTests {
         let barWidth = CGFloat(MonitorConstants.panelMinWidth) - 40
         let percentageFont = NSFont.monospacedSystemFont(ofSize: PowerFlowBatteryMetrics.percentageSize, weight: .bold)
         let statusFont = NSFont.systemFont(ofSize: PowerFlowBatteryMetrics.detailSize)
-        let detailFont = NSFont.monospacedSystemFont(ofSize: PowerFlowBatteryMetrics.detailSize, weight: .regular)
+        let detailFont = NSFont.monospacedDigitSystemFont(ofSize: PowerFlowBatteryMetrics.detailSize, weight: .regular)
         for language in languages {
             let formatter = DateComponentsFormatter()
             formatter.allowedUnits = [.hour, .minute]

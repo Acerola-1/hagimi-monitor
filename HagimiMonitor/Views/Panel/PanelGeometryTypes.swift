@@ -57,7 +57,7 @@ nonisolated enum PanelChromeStyle: String, Sendable {
     var horizontalInset: CGFloat { self == .monitor ? 6 : 0 }
     var topInset: CGFloat { self == .monitor ? PanelGeometrySolver.panelTopMargin : 0 }
     var headerSpacing: CGFloat { self == .monitor ? PanelGeometrySolver.headerToBodySpacing : 0 }
-    var bottomInset: CGFloat { self == .monitor ? PanelGeometrySolver.panelBottomMargin : 0 }
+    var bottomInset: CGFloat { self == .monitor ? PanelGeometrySolver.footerVerticalInset : 0 }
 }
 
 /// 某一版本的完整面板几何快照（只读）。

@@ -12,10 +12,9 @@ struct ReportAppsView: View {
     @State private var hoveredAppTrendDate: Date?
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("settings.colorSchemePreference") private var colorPreference = MonitorColorSchemePreference.vibrant.rawValue
 
     private var palette: ReportPalette {
-        ReportPalette(preference: MonitorColorSchemePreference(rawValue: colorPreference) ?? .vibrant, colorScheme: colorScheme)
+        ReportPalette(colorScheme: colorScheme)
     }
 
     private var searchText: Binding<String> { $viewModel.appSearchText }
@@ -828,10 +827,10 @@ private struct ReportAppRankingRowView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                HoverShape.control
                     .fill(isHovered ? Color.primary.opacity(0.045) : Color.clear)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(HoverShape.control)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

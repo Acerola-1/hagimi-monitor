@@ -73,7 +73,7 @@ struct ModuleRowPreview: View {
             }
         }
         .background(
-            palette.rowGlassFill(for: kind)
+            palette.cardFill
                 .clipShape(RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous))
         )
         .overlay(
@@ -90,9 +90,9 @@ struct ModuleRowPreview: View {
             ModuleHeaderIcon(systemName: kind.symbol, tint: tint, theme: theme)
 
             HStack(spacing: 6) {
-                Text("\(kind.title):")
+                Text(kind.title)
                     .monitorPanelMetricLabelFont()
-                    .foregroundStyle(palette.primaryText)
+                    .foregroundStyle(palette.secondaryText)
                     .lineLimit(1)
                     .monitorPanelModuleTitleSlot()
 
@@ -114,15 +114,11 @@ struct ModuleRowPreview: View {
         let sample = MetricSampleCatalog.summary(for: kind, memoryPressureMode: memoryPressureMode)
         return HStack(alignment: .firstTextBaseline, spacing: 2) {
             ForEach(Array(sample.parts.enumerated()), id: \.offset) { _, part in
-                Text(part.text)
-                    .monitorPanelMonoFont(weight: .semibold)
+                let suffix = part.unit.map { $0 == "%" ? $0 : " " + $0 } ?? ""
+                Text(part.text + suffix)
+                    .monitorPanelReadingFont()
                     .foregroundStyle(part.tone == .calm ? palette.severityTint(for: .calm) : palette.valueText)
                     .lineLimit(1)
-                if let unit = part.unit {
-                    Text(unit)
-                        .monitorPanelMonoFont(weight: .semibold)
-                        .foregroundStyle(palette.valueText)
-                }
             }
         }
     }
@@ -274,7 +270,8 @@ struct ModuleRowPreview: View {
         }
         let core = showsCoreDetail && kind == .cpu ? full.filter { $0.id == "core-split" } : []
         let defaults = core + short + thermal + full.filter { $0.id != "core-split" || core.isEmpty }
-        let saved = PanelOrderList.reconciled(order.isEmpty ? nil : order, defaults: defaults.map(\.id))
+        let source = order.isEmpty && kind == .cpu ? PanelOrderCatalog.defaultIDs(for: .metrics(.cpu)) : order
+        let saved = PanelOrderList.reconciled(source.isEmpty ? nil : source, defaults: defaults.map(\.id))
         let byID = Dictionary(uniqueKeysWithValues: defaults.map { ($0.id, $0) })
         let cells = saved.compactMap { id -> PreviewCell? in
             guard let metric = byID[id] else { return nil }
@@ -282,9 +279,16 @@ struct ModuleRowPreview: View {
         }
         PanelMetricColumns(measurementKey: cells.map(\.id).joined(separator: ",")) {
             ForEach(cells) { cell in
-                if showsCoreDetail && kind == .cpu && cell.id == "core-split" {
+                if kind == .cpu && cell.id == CPUUsageGroup.id {
+                    CPUUsageStrip(metrics: CPUUsageGroup.ids.map { id in
+                        let part = MetricSampleCatalog.sample(for: .cpu, id: id).parts.first
+                        return MonitorMetric(name: id, value: (part?.text ?? "") + (part?.unit ?? ""),
+                                             numericValue: part.flatMap { Double($0.text) })
+                    }, theme: theme).panelMetricSpan(2)
+                } else if showsCoreDetail && kind == .cpu && cell.id == "core-split" {
                     CPUCoresDetail(detail: MetricSampleCatalog.cpuCoreDetail, theme: theme)
                         .panelMetricSpan(2)
+                        .zIndex(1)
                 } else {
                     MetricPreviewTile(
                         kind: kind,

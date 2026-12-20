@@ -43,22 +43,6 @@ enum AppThemePreference: String, CaseIterable, Identifiable {
     }
 }
 
-enum MonitorColorSchemePreference: String, CaseIterable, Identifiable {
-    case vibrant
-    case balanced
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .vibrant:
-            String(localized: "color-scheme.vibrant")
-        case .balanced:
-            String(localized: "color-scheme.balanced")
-        }
-    }
-}
-
 /// 内存卡片头部主显示指标:压力等级(默认)或使用率。
 /// 仅交换显示位置,不影响 severity / 负载环等由使用率驱动的逻辑。
 /// case 顺序即设置页分段选择器的展示顺序。
@@ -201,7 +185,6 @@ final class MonitorSettings: ObservableObject {
     @Published private(set) var launchAtLoginNeedsApproval = false
     @Published var languagePreference: AppLanguagePreference = .system
     @Published var themePreference: AppThemePreference = .system
-    @Published var colorSchemePreference: MonitorColorSchemePreference = .vibrant
     @Published var liquidGlassEnabled: Bool = false
     @Published var ringSource: HaloRingSource = .combined
     @Published var menuBarDisplayMode: MenuBarDisplayMode = .ring
@@ -333,8 +316,8 @@ final class MonitorSettings: ObservableObject {
         let languageRawValue = defaults.string(forKey: Keys.languagePreference) ?? AppLanguagePreference.system.rawValue
         languagePreference = AppLanguagePreference(rawValue: languageRawValue) ?? .system
 
-        let colorSchemeRawValue = defaults.string(forKey: Keys.colorSchemePreference) ?? MonitorColorSchemePreference.vibrant.rawValue
-        colorSchemePreference = MonitorColorSchemePreference(rawValue: colorSchemeRawValue) ?? .vibrant
+        // 旧配色方案已停用，保留独立设置的明暗外观。
+        defaults.removeObject(forKey: Keys.legacyColorSchemePreference)
         liquidGlassEnabled = defaults.bool(forKey: Keys.liquidGlassEnabled)
 
         ringSource = .combined
@@ -462,6 +445,9 @@ final class MonitorSettings: ObservableObject {
             if let stored = defaults.array(forKey: key) as? [String] {
                 let migrated = migrateMetrics(stored, for: kind)
                 loadedMetrics[kind] = Set(migrated)
+                if kind == .cpu, migrated.contains(CPUUsageGroup.id), Set(stored) != Set(migrated) {
+                    defaults.set(migrated, forKey: key)
+                }
             }
         }
         // 一次性迁移:migrateMetrics 对存量只做交集,后来新增的默认开指标
@@ -475,7 +461,9 @@ final class MonitorSettings: ObservableObject {
                 let stored = defaults.array(forKey: Keys.enabledMetricsPrefix + kind.rawValue) as? [String] ?? []
                 guard !stored.isEmpty else { continue }
                 var merged = loadedMetrics[kind] ?? []
-                let defaultsForKind = defaultMetricIds(for: kind)
+                var defaultsForKind = defaultMetricIds(for: kind)
+                // 三项原本均关闭时，默认补齐迁移也不能重新打开时间分布。
+                if kind == .cpu { defaultsForKind.remove(CPUUsageGroup.id) }
                 merged.formUnion(defaultsForKind)
                 if merged != loadedMetrics[kind] {
                     loadedMetrics[kind] = merged
@@ -602,6 +590,14 @@ final class MonitorSettings: ObservableObject {
         }
         enabledMetrics = loadedMetrics
         panelOrders = (defaults.dictionary(forKey: Keys.panelOrders) ?? [:]).compactMapValues { $0 as? [String] }
+        let cpuScope = PanelOrderScope.metrics(.cpu).storageKey
+        if let order = panelOrders[cpuScope] {
+            let migrated = CPUUsageGroup.migratedOrder(order)
+            if migrated != order {
+                panelOrders[cpuScope] = migrated
+                defaults.set(panelOrders, forKey: Keys.panelOrders)
+            }
+        }
 
         #if DIRECT_DISTRIBUTION
         // 一次性迁移:GPU 频率档调整为紧随 GPU 占用之后,调整已有顺序并将两项排在开头
@@ -751,6 +747,7 @@ final class MonitorSettings: ObservableObject {
     }
 
     func isMetricEnabled(_ id: String, for kind: MonitorKind) -> Bool {
+        let id = kind == .cpu ? CPUUsageGroup.settingID(for: id) : id
         if let stored = enabledMetrics[kind] {
             return stored.contains(id)
         }
@@ -764,6 +761,7 @@ final class MonitorSettings: ObservableObject {
     func setMetric(_ id: String, enabled: Bool, for kind: MonitorKind) {
         // 封存中的功率流只展示、不改写，避免置灰行上的点击把原勾选清掉。
         if kind == .battery, id == "power-flow", PowerFlowArchive.isShelved { return }
+        let id = kind == .cpu ? CPUUsageGroup.settingID(for: id) : id
         var current = enabledMetrics[kind] ?? defaultMetricIds(for: kind)
         if enabled {
             current.insert(id)
@@ -1092,11 +1090,8 @@ final class MonitorSettings: ObservableObject {
 
         var result = Set<String>()
         for id in ids {
-            if let mapped = mapping[id] {
-                result.insert(mapped)
-            } else {
-                result.insert(id)
-            }
+            let mapped = mapping[id] ?? id
+            result.insert(kind == .cpu ? CPUUsageGroup.settingID(for: mapped) : mapped)
         }
 
         let availableIds = Set(kind.availableMetrics.map { $0.id })
@@ -1131,13 +1126,6 @@ final class MonitorSettings: ObservableObject {
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.persist(newValue.rawValue, forKey: Keys.themePreference)
-            }
-            .store(in: &cancellables)
-
-        $colorSchemePreference
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.persist(newValue.rawValue, forKey: Keys.colorSchemePreference)
             }
             .store(in: &cancellables)
 
@@ -1539,7 +1527,7 @@ final class MonitorSettings: ObservableObject {
 private enum Keys {
     static let themePreference = "settings.themePreference"
     static let languagePreference = "settings.languagePreference"
-    static let colorSchemePreference = "settings.colorSchemePreference"
+    static let legacyColorSchemePreference = "settings.colorSchemePreference"
     static let liquidGlassEnabled = "settings.liquidGlassEnabled"
     static let ringSource = "settings.ringSource"
     static let menuBarDisplayMode = "settings.menuBar.displayMode"

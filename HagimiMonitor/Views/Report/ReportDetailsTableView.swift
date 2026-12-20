@@ -53,10 +53,9 @@ struct ReportDetailsTableView: View {
     private let pageSizeOptions = [50, 100, 200]
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("settings.colorSchemePreference") private var colorPreference = MonitorColorSchemePreference.vibrant.rawValue
 
     private var palette: ReportPalette {
-        ReportPalette(preference: MonitorColorSchemePreference(rawValue: colorPreference) ?? .vibrant, colorScheme: colorScheme)
+        ReportPalette(colorScheme: colorScheme)
     }
 
     private var bucketSeconds: Double {
@@ -503,7 +502,8 @@ struct ReportDetailsTableView: View {
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 8)
-        .background(isHovered ? Color.accentColor.opacity(0.08) : (isEven ? Color.primary.opacity(0.025) : Color.clear))
+        .background(!isHovered && isEven ? Color.primary.opacity(0.025) : Color.clear)
+        .background(isHovered ? Color.accentColor.opacity(0.08) : Color.clear, in: HoverShape.control)
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         .onHover { hovering in
             hoveredRowID = hovering ? row.id : (hoveredRowID == row.id ? nil : hoveredRowID)

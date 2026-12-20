@@ -7,10 +7,9 @@ struct ReportThermalView: View {
     @ObservedObject var viewModel: NativeReportViewModel
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("settings.colorSchemePreference") private var colorPreference = MonitorColorSchemePreference.vibrant.rawValue
 
     private var palette: ReportPalette {
-        ReportPalette(preference: MonitorColorSchemePreference(rawValue: colorPreference) ?? .vibrant, colorScheme: colorScheme)
+        ReportPalette(colorScheme: colorScheme)
     }
 
     private var highlightWindows: [ReportChartHighlightWindow] {

@@ -67,9 +67,31 @@ nonisolated final class GPUDeltaCursor: @unchecked Sendable {
     private var previous: (clients: GPUClientSnapshot, timestamp: TimeInterval)?
 
     /// 读取驱动的累计 GPU 时间。基线未建立或窗口过短时返回 nil。
-    func sample(limit: Int, includeSystemProcesses: Bool) -> [RawGPUProcess]? {
+    func sample(
+        limit: Int,
+        includeSystemProcesses: Bool,
+        excludedPID: pid_t? = nil
+    ) -> [RawGPUProcess]? {
         guard let current = gpuTimePerClient() else { return nil }
-        let now = ProcessInfo.processInfo.systemUptime
+        return consume(
+            snapshot: current,
+            at: ProcessInfo.processInfo.systemUptime,
+            limit: limit,
+            includeSystemProcesses: includeSystemProcesses,
+            excludedPID: excludedPID
+        )
+    }
+
+    func consume(
+        snapshot current: GPUClientSnapshot,
+        at now: TimeInterval,
+        limit: Int,
+        includeSystemProcesses: Bool,
+        excludedPID: pid_t? = nil,
+        responsiblePidOf: (pid_t) -> pid_t = responsiblePidResolver,
+        parentOf: ((pid_t) -> pid_t?)? = nil,
+        pathOf: (pid_t) -> String = executablePath
+    ) -> [RawGPUProcess]? {
         let elapsed = previous.map { now - $0.timestamp }
         // 保留原基线，等累计到足够长的窗口再计算。
         if let elapsed, elapsed <= 0.5 { return nil }
@@ -78,17 +100,18 @@ nonisolated final class GPUDeltaCursor: @unchecked Sendable {
 
         var groups: [pid_t: (path: String, timeByAPI: [String: UInt64])] = [:]
         let parentIndex = ProcessParentIndex()
+        let resolveParent = parentOf ?? { parentIndex.parent(of: $0) }
 
         for (pid, timeByAPI) in current.deltas(since: previous.clients) {
             let groupKey = processGroupKey(
                 for: pid,
-                responsiblePid: responsiblePidResolver(pid),
-                parentOf: { parentIndex.parent(of: $0) },
-                pathOf: { executablePath(for: $0) }
+                responsiblePid: responsiblePidOf(pid),
+                parentOf: resolveParent,
+                pathOf: pathOf
             )
 
             if groups[groupKey] == nil {
-                groups[groupKey] = (path: executablePath(for: groupKey), timeByAPI: [:])
+                groups[groupKey] = (path: pathOf(groupKey), timeByAPI: [:])
             }
             groups[groupKey]?.timeByAPI.merge(timeByAPI, uniquingKeysWith: +)
         }
@@ -99,10 +122,15 @@ nonisolated final class GPUDeltaCursor: @unchecked Sendable {
         for (groupKey, group) in groups {
             let gpuTime = group.timeByAPI.values.reduce(0, +)
             let usage = Double(gpuTime) / (elapsed * 1_000_000_000) * 100
-            guard usage > 0.1 else { continue }
+            guard usage > 0 else { continue }
 
             let hostPath = group.path
-            if isSystemProcessPath(hostPath, includeSystemProcesses: includeSystemProcesses) {
+            if shouldExcludeTopProcess(
+                pid: groupKey,
+                path: hostPath,
+                includeSystemProcesses: includeSystemProcesses,
+                excludedPID: excludedPID
+            ) {
                 continue
             }
 

@@ -14,14 +14,14 @@ struct AccessoryGridLayoutTests {
             for scheme: ColorScheme in [.light, .dark] {
                 var heights: [Int: CGFloat] = [:]
                 for count in [2, 3, 4, 5] {
-                    let theme = MonitorPanelTheme(palette: MonitorPalette(preference: .vibrant, colorScheme: scheme))
+                    let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: scheme))
                     let fans = (0..<count).map { index in
                         FanInfo(id: index, name: "Fan #\(index)", currentRPM: index.isMultiple(of: 2) ? 0 : 2345,
                                 minRPM: 1000, maxRPM: 6000)
                     }
                     let view = FanList(fans: fans, theme: theme)
                         .padding(10).frame(width: MonitorConstants.panelMinWidth - 12)
-                        .background(theme.rowGlassFill(for: .fan))
+                        .background(theme.palette.cardFill)
                         .background(scheme == .dark ? Color(nsColor: .darkGray) : Color(nsColor: .windowBackgroundColor))
                         .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: language))
                     let host = NSHostingView(rootView: view)

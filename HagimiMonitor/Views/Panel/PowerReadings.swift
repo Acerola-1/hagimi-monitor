@@ -103,14 +103,16 @@ struct PowerHeaderPills: View {
     private var hasBattery: Bool { module.metrics.first { $0.name == "type" }?.value == "battery" }
 
     var body: some View {
-        PairedHeaderReadings(theme: theme) {
-            if hasBattery || module.metrics.contains(where: { $0.name == "power-in" && $0.numericValue != nil }) {
+        let showsLoad = hasBattery || module.metrics.contains(where: { $0.name == "power" && $0.numericValue != nil })
+        let showsInput = hasBattery || module.metrics.contains(where: { $0.name == "power-in" && $0.numericValue != nil })
+        PairedHeaderReadings(theme: theme, divided: showsInput && showsLoad) {
+            if showsInput {
                 MetricLabelPill(title: String(localized: "panel.power.input"), value: readings.inputText, theme: theme)
                     .help(readings.connected
                         ? String(localized: "panel.power.input-help")
                         : String(localized: "panel.power.disconnected-help"))
             }
-            if hasBattery || module.metrics.contains(where: { $0.name == "power" && $0.numericValue != nil }) {
+            if showsLoad {
                 MetricLabelPill(title: String(localized: "panel.power.load"), value: readings.loadText, theme: theme)
                     .help(String(localized: "panel.power.load-help"))
             }

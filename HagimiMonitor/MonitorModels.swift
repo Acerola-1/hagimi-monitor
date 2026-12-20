@@ -59,6 +59,12 @@ nonisolated enum MonitorSeverity: Sendable {
     }
 }
 
+/// 面板主行摘要数值/状态词的着色语义：常态保持中性，异常或离散健康词走严重度色。
+nonisolated enum RowValueTone: Equatable, Sendable {
+    case neutral
+    case severity(MonitorSeverity)
+}
+
 nonisolated enum MonitorKind: String, CaseIterable, Identifiable, Sendable {
     case cpu
     case gpu
@@ -154,9 +160,7 @@ nonisolated enum MonitorKind: String, CaseIterable, Identifiable, Sendable {
             // 独立读取温度指标,不受面板合并影响。
             // P/E 合并为单一指标「P/E 核」,值为「82% / 35%」。
             return [
-                MetricSwitch(id: "system", title: String(localized: "metric.cpu.system"), isDefault: true),
-                MetricSwitch(id: "user", title: String(localized: "metric.cpu.user"), isDefault: true),
-                MetricSwitch(id: "idle", title: String(localized: "metric.cpu.idle"), isDefault: true),
+                MetricSwitch(id: CPUUsageGroup.id, title: String(localized: "metric.cpu.usage-breakdown"), isDefault: true),
                 MetricSwitch(id: "process-count", title: String(localized: "metric.cpu.process-count"), isDefault: true),
                 MetricSwitch(id: "uptime", title: String(localized: "metric.cpu.uptime"), isDefault: true),
                 MetricSwitch(id: "thermal-pressure", title: String(localized: "metric.cpu.thermal-pressure"), isDefault: true),
@@ -371,8 +375,21 @@ nonisolated struct FanInfo: Identifiable, Equatable, Sendable {
         if currentRPM == 0 { return .stopped }
         if maxRPM <= 0 { return .unknown }
         if currentRPM > maxRPM { return .fault }
-        if Double(currentRPM) >= Double(maxRPM) * 0.85 { return .warning }
+        if Double(currentRPM) >= Double(maxRPM) * MonitorConstants.fanWarningRatio { return .warning }
         return .normal
+    }
+
+    /// 面板转速数值展示用的严重度着色：常态返回 nil（保持中性色），
+    /// ≥ 85% maxRPM 进 warning，≥ 95% maxRPM 或超传感器上限进 critical。
+    var displaySeverity: MonitorSeverity? {
+        guard isCurrentRPMValid, currentRPM > 0, maxRPM > 0 else { return nil }
+        if currentRPM > maxRPM || Double(currentRPM) >= Double(maxRPM) * MonitorConstants.fanCriticalRatio {
+            return .critical
+        }
+        if Double(currentRPM) >= Double(maxRPM) * MonitorConstants.fanWarningRatio {
+            return .warning
+        }
+        return nil
     }
 
     /// 取多个风扇中最差的状态(用于整体风扇系统健康度)。
@@ -418,10 +435,10 @@ nonisolated struct CPUCoreGroupUsage: Identifiable, Equatable, Sendable {
 }
 
 /// CPU 逐核负载与分组占用(仅 CPU 模块有值)，供逐核圆环和分组占用行共享。
-/// 生产采样目前提供 P/E 两组；S 核只由显式调试预览提供。
+/// 核心类别取自拓扑，某组没有有效 tick 增量时保留其核心并省略汇总值。
 nonisolated struct CPUCoreDetail: Equatable, Sendable {
     let cores: [CPUCoreLoad]
-    let performanceUsage: Double
+    let performanceUsage: Double?
     let efficiencyUsage: Double?
     var superUsage: Double? = nil
 
@@ -430,7 +447,9 @@ nonisolated struct CPUCoreDetail: Equatable, Sendable {
         if let superUsage {
             result.append(CPUCoreGroupUsage(kind: .superCore, usage: superUsage))
         }
-        result.append(CPUCoreGroupUsage(kind: .performance, usage: performanceUsage))
+        if let performanceUsage {
+            result.append(CPUCoreGroupUsage(kind: .performance, usage: performanceUsage))
+        }
         if let efficiencyUsage {
             result.append(CPUCoreGroupUsage(kind: .efficiency, usage: efficiencyUsage))
         }
@@ -470,9 +489,13 @@ nonisolated struct MonitorModule: Identifiable, Equatable, Sendable {
 
     var severity: MonitorSeverity {
         switch kind {
-        case .cpu, .gpu, .memory, .storage:
+        case .cpu, .gpu, .memory:
             if value >= MonitorConstants.criticalThreshold { return .critical }
             if value >= MonitorConstants.warningThreshold { return .warning }
+            return .calm
+        case .storage:
+            if value >= MonitorConstants.storageCriticalThreshold { return .critical }
+            if value >= MonitorConstants.storageWarningThreshold { return .warning }
             return .calm
         case .network:
             if value >= MonitorConstants.networkWarningThreshold { return .warning }
@@ -497,6 +520,69 @@ nonisolated struct MonitorModule: Identifiable, Equatable, Sendable {
             if Double(lowest) <= MonitorConstants.batteryCriticalThreshold { return .critical }
             if Double(lowest) <= MonitorConstants.batteryWarningThreshold { return .warning }
             return .calm
+        }
+    }
+
+    /// 内存模块统一压力状态：显式模块状态优先，兼容仅携带 pressure 指标的占位/夹具。
+    var resolvedMemoryPressureLevel: MemoryPressureLevel {
+        if let level = pressure {
+            return level
+        }
+        guard let raw = metrics.first(where: { $0.name == "pressure" })?.numericValue,
+              let level = MemoryPressureLevel(rawValue: Int(raw)) else {
+            return .unknown
+        }
+        return level
+    }
+
+    /// 面板主行主数值/状态文字着色规则：日常保持中性，负载/压力/低电进入告警区间才染色；
+    /// 内存压力模式的「正常」词走 calm 绿，与展开区明细格及设置预览统一。
+    func mainRowValueTone(memoryPressureMode: Bool = false) -> RowValueTone {
+        guard !isPlaceholder else { return .neutral }
+        switch kind {
+        case .cpu, .gpu:
+            if value >= MonitorConstants.criticalThreshold { return .severity(.critical) }
+            if value >= MonitorConstants.warningThreshold { return .severity(.warning) }
+            return .neutral
+        case .storage:
+            if value >= MonitorConstants.storageCriticalThreshold { return .severity(.critical) }
+            if value >= MonitorConstants.storageWarningThreshold { return .severity(.warning) }
+            return .neutral
+        case .memory:
+            let level = resolvedMemoryPressureLevel
+            if memoryPressureMode {
+                switch level {
+                case .normal: return .severity(.calm)
+                case .warning: return .severity(.warning)
+                case .critical: return .severity(.critical)
+                case .unknown: return .neutral
+                }
+            }
+            switch level {
+            case .warning: return .severity(.warning)
+            case .critical: return .severity(.critical)
+            case .normal: return .neutral
+            case .unknown:
+                if value >= MonitorConstants.memoryFallbackCriticalThreshold { return .severity(.critical) }
+                if value >= MonitorConstants.memoryFallbackWarningThreshold { return .severity(.warning) }
+                return .neutral
+            }
+        case .battery:
+            if metrics.first(where: { $0.name == MonitorMetricKey.type })?.value == MonitorMetricKey.acPower {
+                return .neutral
+            }
+            let status = metrics.first(where: { $0.name == "status" })?.value ?? "unknown"
+            guard status == "on-battery" else { return .neutral }
+            if value <= MonitorConstants.batteryCriticalThreshold { return .severity(.critical) }
+            if value <= MonitorConstants.batteryWarningThreshold { return .severity(.warning) }
+            return .neutral
+        case .fan:
+            let severities = (fans ?? []).compactMap(\.displaySeverity)
+            if severities.contains(.critical) { return .severity(.critical) }
+            if severities.contains(.warning) { return .severity(.warning) }
+            return .neutral
+        case .network, .bluetooth:
+            return .neutral
         }
     }
 
@@ -891,6 +977,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             }
     }
 
+    /// 统计与告警保留包括本应用在内的全量进程视角，不走面板的自身隐藏过滤。
     private func sampleProcessesForStatistics() {
         let gpuCursor = statsGPUCursor
         #if DIRECT_DISTRIBUTION
@@ -1114,18 +1201,19 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
     private func refreshProcesses(for kinds: Set<MonitorKind>, allowsBaselineRetry: Bool = true) {
         guard !visiblePanelKinds.isEmpty else { return }
         let active = Self.activeProcessKinds(expanded: kinds, enabled: enabledProcessKinds())
+        let selfPID = ProcessInfo.processInfo.processIdentifier
 
         if active.contains(.cpu) {
             #if DIRECT_DISTRIBUTION
             samplePanelProcesses(
                 .cpu, on: panelCPUQueue, includeSystem: \.cpuShowSystemProcesses, result: \.topCPUProcesses
-            ) { enrichCPU(sampleTopCPUViaPS(limit: 5, includeSystemProcesses: $0)) }
+            ) { enrichCPU(sampleTopCPUViaPS(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID)) }
             #else
             let cursor = panelCPUCursor
             samplePanelProcesses(
                 .cpu, on: panelCPUQueue, includeSystem: \.cpuShowSystemProcesses, result: \.topCPUProcesses,
                 baselineDelay: allowsBaselineRetry ? .milliseconds(200) : nil
-            ) { cursor.sample(limit: 5, includeSystemProcesses: $0).map(enrichCPU) }
+            ) { cursor.sample(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID).map(enrichCPU) }
             #endif
         }
 
@@ -1134,13 +1222,13 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             samplePanelProcesses(
                 .gpu, on: panelGPUQueue, includeSystem: \.gpuShowSystemProcesses, result: \.topGPUProcesses,
                 baselineDelay: allowsBaselineRetry ? .milliseconds(550) : nil
-            ) { cursor.sample(limit: 5, includeSystemProcesses: $0).map(enrichGPU) }
+            ) { cursor.sample(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID).map(enrichGPU) }
         }
 
         if active.contains(.memory) {
             samplePanelProcesses(
                 .memory, on: procSampleQueue, includeSystem: \.memoryShowSystemProcesses, result: \.topMemoryProcesses
-            ) { enrich(sampleTopMemoryProcesses(includeSystemProcesses: $0)) }
+            ) { enrich(sampleTopMemoryProcesses(includeSystemProcesses: $0, excludedPID: selfPID)) }
         }
 
         #if DIRECT_DISTRIBUTION
@@ -1148,7 +1236,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             let cursor = panelDiskCursor
             samplePanelProcesses(
                 .storage, on: procSampleQueue, includeSystem: \.diskShowSystemProcesses, result: \.topDiskProcesses
-            ) { enrichDisk(cursor.sampleTopDiskProcesses(limit: 5, includeSystemProcesses: $0)) }
+            ) { enrichDisk(cursor.sampleTopDiskProcesses(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID)) }
         }
 
         if active.contains(.network) {
@@ -1156,7 +1244,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             samplePanelProcesses(
                 .network, on: nettopQueue, includeSystem: \.networkShowSystemProcesses, result: \.topNetworkProcesses
             ) {
-                switch cursor.sampleOutcome(limit: 5, includeSystemProcesses: $0) {
+                switch cursor.sampleOutcome(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID) {
                 case .failed: return nil
                 case .baselineEstablished: return []
                 case .sampled(let raw, _): return enrichNetwork(raw)

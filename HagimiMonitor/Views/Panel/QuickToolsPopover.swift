@@ -338,7 +338,6 @@ struct QuickToolsEntryButton: View {
     @ObservedObject private var store = QuickToolsStore.shared
     @ObservedObject var settings: MonitorSettings
     let theme: MonitorPanelTheme
-    var minimumHeight: CGFloat? = nil
     @State private var anchor = QuickToolsAnchorBox()
 
     var body: some View {
@@ -349,15 +348,8 @@ struct QuickToolsEntryButton: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
         }
-        .compatibleButtonStyle(minimumHeight: minimumHeight)
+        .buttonStyle(PanelFooterButtonStyle(theme: theme, isPresented: store.isPopoverPresented))
         .background(QuickToolsAnchorView(box: anchor))
-        .overlay(
-            RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
-                .opacity(store.isPopoverPresented ? 1 : 0)
-                .allowsHitTesting(false)
-                .animation(.easeInOut(duration: 0.18), value: store.isPopoverPresented)
-        )
         .overlay(alignment: .topTrailing) {
             Circle()
                 .fill(theme.palette.quickToolTint)
@@ -366,5 +358,33 @@ struct QuickToolsEntryButton: View {
                 .opacity(store.anyActive ? 1 : 0)
                 .animation(.easeInOut(duration: 0.18), value: store.anyActive)
         }
+    }
+}
+
+/// 底栏平时只显示入口，悬停和按下时才强调命中区域。
+struct PanelFooterButtonStyle: ButtonStyle {
+    let theme: MonitorPanelTheme
+    var isPresented = false
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        // 仅收紧背景，保留整行命中范围。
+        let inset = PanelChromeStyle.monitor.horizontalInset
+        let highlight = HoverShape.control
+        configuration.label
+            .frame(maxWidth: .infinity, minHeight: MonitorConstants.panelRowHeaderHeight)
+            .background {
+                highlight.fill(configuration.isPressed ? theme.captionText.opacity(0.18)
+                               : hovering ? theme.captionText.opacity(0.09) : Color.clear)
+                    .overlay {
+                        highlight.strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
+                            .opacity(isPresented ? 1 : 0)
+                            .animation(.easeInOut(duration: 0.18), value: isPresented)
+                    }
+                    .padding(.vertical, inset - PanelGeometrySolver.footerVerticalInset)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(highlight)
+            .onHover { hovering = $0 }
     }
 }

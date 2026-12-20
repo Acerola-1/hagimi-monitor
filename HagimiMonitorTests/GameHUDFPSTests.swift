@@ -564,7 +564,7 @@ struct GameHUDFPSTests {
 
     @Test func quickToolTintHexUnification() {
         #expect(MonitorPalette.quickToolTintHex == 0xA855F7)
-        let palette = MonitorPalette(preference: .vibrant, colorScheme: .dark)
+        let palette = MonitorPalette(colorScheme: .dark)
         #expect(palette.quickToolTint == Color(hex: MonitorPalette.quickToolTintHex))
     }
 

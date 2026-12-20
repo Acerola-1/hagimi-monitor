@@ -6,10 +6,9 @@ struct ReportEventsView: View {
     @ObservedObject var viewModel: NativeReportViewModel
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("settings.colorSchemePreference") private var colorPreference = MonitorColorSchemePreference.vibrant.rawValue
 
     private var palette: ReportPalette {
-        ReportPalette(preference: MonitorColorSchemePreference(rawValue: colorPreference) ?? .vibrant, colorScheme: colorScheme)
+        ReportPalette(colorScheme: colorScheme)
     }
 
     var body: some View {
@@ -147,14 +146,14 @@ private struct ReportEventRow: View {
             }
             .padding(12)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                HoverShape.card
                     .fill(isHovered ? palette.cardHoverFill : palette.insetFill)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                HoverShape.card
                     .strokeBorder(isHovered ? Color.accentColor.opacity(0.35) : palette.cardBorder, lineWidth: 0.75)
             }
-            .contentShape(.rect(cornerRadius: 8))
+            .contentShape(HoverShape.card)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

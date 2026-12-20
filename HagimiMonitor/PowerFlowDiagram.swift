@@ -82,12 +82,12 @@ struct PowerFlowDiagram: View {
     private var adapterNode: some View {
         VStack(spacing: 1) {
             Text(adapterLabel)
-                .monitorPanelCaptionFont(.caption2)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(adapterValueText)
-                .monitorPanelMonoFont(.footnote, weight: .semibold)
+                .monitorPanelMonoFont(.subheadline, weight: .semibold)
                 .foregroundStyle(theme.valueText)
                 .lineLimit(1)
         }
@@ -120,11 +120,11 @@ struct PowerFlowDiagram: View {
     private var systemNode: some View {
         VStack(spacing: 1) {
             Text(String(localized: "panel.power-flow.system"))
-                .monitorPanelCaptionFont(.caption2)
+                .monitorPanelCaptionFont()
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
             Text(wattString(systemWatts))
-                .monitorPanelMonoFont(.footnote, weight: .semibold)
+                .monitorPanelMonoFont(.subheadline, weight: .semibold)
                 .foregroundStyle(theme.valueText)
                 .lineLimit(1)
         }
@@ -458,7 +458,7 @@ struct PowerFlowDiagram: View {
 
 enum PowerFlowBatteryMetrics {
     static let percentageSize: CGFloat = 14
-    static let detailSize: CGFloat = 10
+    static let detailSize: CGFloat = 11
     static let horizontalPadding: CGFloat = 11
     static let contentSpacing: CGFloat = 6
     static let spacerWidth: CGFloat = 8
@@ -484,7 +484,7 @@ struct PowerFlowBatteryContent: View {
                     .font(.system(size: PowerFlowBatteryMetrics.detailSize))
                 if let power {
                     Text(power)
-                        .font(.system(size: PowerFlowBatteryMetrics.detailSize, design: .monospaced))
+                        .font(.system(size: PowerFlowBatteryMetrics.detailSize)).monospacedDigit()
                 }
             }
             .foregroundStyle(secondary)
@@ -492,7 +492,7 @@ struct PowerFlowBatteryContent: View {
             Spacer(minLength: PowerFlowBatteryMetrics.spacerWidth)
             if let eta {
                 Text(eta)
-                    .font(.system(size: PowerFlowBatteryMetrics.detailSize, design: .monospaced))
+                    .font(.system(size: PowerFlowBatteryMetrics.detailSize)).monospacedDigit()
                     .foregroundStyle(secondary)
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)

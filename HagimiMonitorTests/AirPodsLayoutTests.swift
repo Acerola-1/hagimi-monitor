@@ -19,7 +19,7 @@ struct AirPodsLayoutTests {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         for language in ["zh-Hans", "en"] {
             for scheme: ColorScheme in [.light, .dark] {
-                let theme = MonitorPanelTheme(palette: MonitorPalette(preference: .balanced, colorScheme: scheme))
+                let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: scheme))
                 let devices = [
                     BluetoothDeviceInfo(address: "test-1", name: "Very Long AirPods Name for Complete Display", type: .headphones, batteryLevel: 100, components: [.init(kind: .left, level: 100, isCharging: true), .init(kind: .right, level: 100, isCharging: true), .init(kind: .case, level: 100, isCharging: true)], isCharging: true),
                     BluetoothDeviceInfo(address: "test-2", name: "AirPods", type: .headphones, batteryLevel: 0, components: [.init(kind: .right, level: 0, isCharging: false)], batterySource: .advertisement),
@@ -56,7 +56,7 @@ struct AirPodsLayoutTests {
         #expect(devices.filter { $0.type == .headphones }.count == 1)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         for scheme: ColorScheme in [.light, .dark] {
-            let theme = MonitorPanelTheme(palette: MonitorPalette(preference: .balanced, colorScheme: scheme))
+            let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: scheme))
             let view = BluetoothDeviceList(devices: devices, theme: theme)
                 .padding(10).frame(width: MonitorConstants.panelMinWidth)
                 .environment(\.colorScheme, scheme)

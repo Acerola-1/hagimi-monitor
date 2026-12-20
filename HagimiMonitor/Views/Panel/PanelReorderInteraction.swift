@@ -348,15 +348,7 @@ struct PanelReorderGhost: View {
             }
             .background {
                 if session.preview == nil {
-                    Group {
-                        if session.scope == .modules && session.id == PanelOrderCatalog.displayID {
-                            theme.palette.displayGlassFill
-                        } else if let kind = session.scope.moduleKind
-                            ?? (session.scope == .modules ? MonitorKind(rawValue: session.id) : nil) {
-                            theme.rowGlassFill(for: kind)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    theme.palette.cardFill
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -375,7 +367,7 @@ struct PanelReorderGhost: View {
             .overlay(alignment: .bottomLeading) {
                 if !session.valid {
                     Text(String(localized: "panel.reorder.invalid-drop"))
-                        .monitorPanelCaptionFont(.caption2)
+                        .monitorPanelCaptionFont()
                         .foregroundStyle(theme.primaryText)
                         .padding(5)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))

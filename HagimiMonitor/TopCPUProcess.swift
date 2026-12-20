@@ -30,35 +30,49 @@ struct RawCPUProcess: Sendable {
 }
 
 
-/// 把逐进程 CPU% 按宿主 App 合并、过滤系统进程、排序截断为 TOP N。
-nonisolated private func assembleTopCPU(perProcessCPU: [pid_t: Double], limit: Int, includeSystemProcesses: Bool) -> [RawCPUProcess] {
+/// 把逐进程 CPU% 按宿主 App 合并、过滤系统进程与指定排除进程、排序截断为 TOP N。
+nonisolated func assembleTopCPU(
+    perProcessCPU: [pid_t: Double],
+    limit: Int,
+    includeSystemProcesses: Bool,
+    excludedPID: pid_t? = nil,
+    responsiblePidOf: (pid_t) -> pid_t = responsiblePidResolver,
+    parentOf: ((pid_t) -> pid_t?)? = nil,
+    pathOf: (pid_t) -> String = executablePath
+) -> [RawCPUProcess] {
     // 按宿主 App 合并,首次遇到分组时立即捕获宿主路径
     var groups: [pid_t: (path: String, totalCPU: Double)] = [:]
     groups.reserveCapacity(perProcessCPU.count)
     let parentIndex = ProcessParentIndex()
+    let resolveParent = parentOf ?? { parentIndex.parent(of: $0) }
 
     for (pid, cpuPercent) in perProcessCPU {
         let groupKey = processGroupKey(
             for: pid,
-            responsiblePid: responsiblePidResolver(pid),
-            parentOf: { parentIndex.parent(of: $0) },
-            pathOf: { executablePath(for: $0) }
+            responsiblePid: responsiblePidOf(pid),
+            parentOf: resolveParent,
+            pathOf: pathOf
         )
 
         if groups[groupKey] == nil {
-            groups[groupKey] = (path: executablePath(for: groupKey), totalCPU: 0)
+            groups[groupKey] = (path: pathOf(groupKey), totalCPU: 0)
         }
         groups[groupKey]?.totalCPU += cpuPercent
     }
 
-    // 过滤系统进程,生成结果
+    // 过滤系统进程与排除进程,生成结果
     var result: [RawCPUProcess] = []
     result.reserveCapacity(groups.count)
 
     for (groupKey, group) in groups {
         let hostPath = group.path
 
-        if isSystemProcessPath(hostPath, includeSystemProcesses: includeSystemProcesses) {
+        if shouldExcludeTopProcess(
+            pid: groupKey,
+            path: hostPath,
+            includeSystemProcesses: includeSystemProcesses,
+            excludedPID: excludedPID
+        ) {
             continue
         }
 
@@ -107,7 +121,11 @@ nonisolated private final class OutputDataCaptureBox: @unchecked Sendable {
 /// 直连版 CPU 采样:解析 ps 输出,得到逐进程 CPU% 后交给共享归并逻辑。
 /// 直连版 CPU TOP 的 ps 通道。`internal` 是为了让 `MonitorStore` 的面板路径直接调用——
 /// 原先它藏在文件级包装函数后面,而那个包装用的全局游标会被多个 store 实例并发改写。
-nonisolated func sampleTopCPUViaPS(limit: Int, includeSystemProcesses: Bool) -> [RawCPUProcess] {
+nonisolated func sampleTopCPUViaPS(
+    limit: Int,
+    includeSystemProcesses: Bool,
+    excludedPID: pid_t? = nil
+) -> [RawCPUProcess] {
     let task = Process()
     task.launchPath = "/bin/ps"
     task.arguments = ["-Aceo pid,pcpu,comm", "-r"]
@@ -172,7 +190,12 @@ nonisolated func sampleTopCPUViaPS(limit: Int, includeSystemProcesses: Bool) -> 
         perProcess[pid] = cpuPercent
     }
 
-    return assembleTopCPU(perProcessCPU: perProcess, limit: limit, includeSystemProcesses: includeSystemProcesses)
+    return assembleTopCPU(
+        perProcessCPU: perProcess,
+        limit: limit,
+        includeSystemProcesses: includeSystemProcesses,
+        excludedPID: excludedPID
+    )
 }
 #else
 /// mach ticks -> 纳秒的换算系数(Apple Silicon 上为 125/3,Intel 上为 1)。
@@ -190,7 +213,11 @@ nonisolated final class CPUDeltaCursor: @unchecked Sendable {
     private var previousTime: TimeInterval?
 
     /// 枚举全部进程并读 TASKINFO 累计 CPU 时间。基线未建立或窗口过短时返回 nil。
-    func sample(limit: Int, includeSystemProcesses: Bool) -> [RawCPUProcess]? {
+    func sample(
+        limit: Int,
+        includeSystemProcesses: Bool,
+        excludedPID: pid_t? = nil
+    ) -> [RawCPUProcess]? {
         let snapshot = taskInfoCPUSnapshot()
         let now = ProcessInfo.processInfo.systemUptime
         let wall = previousTime.map { now - $0 }
@@ -215,7 +242,12 @@ nonisolated final class CPUDeltaCursor: @unchecked Sendable {
             perProcess[pid] = cpuPercent
         }
 
-        return assembleTopCPU(perProcessCPU: perProcess, limit: limit, includeSystemProcesses: includeSystemProcesses)
+        return assembleTopCPU(
+            perProcessCPU: perProcess,
+            limit: limit,
+            includeSystemProcesses: includeSystemProcesses,
+            excludedPID: excludedPID
+        )
     }
 }
 

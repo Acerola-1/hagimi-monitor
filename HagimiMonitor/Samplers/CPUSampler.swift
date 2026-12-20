@@ -129,8 +129,10 @@ nonisolated final class CPUSampler: MonitorSampler, @unchecked Sendable {
                     let highText = superUsage.map { "\(percent($0)) / \(percent(perfUsage))" } ?? percent(perfUsage)
                     let value = eUsage.map { "\(highText) / \(percent($0))" } ?? highText
                     resultMetrics.append(MonitorMetric(name: "core-split", value: value, numericValue: perfUsage))
-                    // 逐核负载与分组占用同帧产出:环形图与分组数值同源,
-                    // 保证两行展示的口径一致。
+                    // 上方字符串沿用高性能组汇总。分组卡片的 P 值只统计 P 核，
+                    // 避免在 S、P 同时存在时重复计入超核负载。
+                    let pUsage = sIndices.isEmpty ? perfUsage
+                        : groupUsage(pIndices, current: perCore, previous: previous)
                     let cores = perCore.indices.map { index in
                         CPUCoreLoad(
                             index: index,
@@ -140,7 +142,7 @@ nonisolated final class CPUSampler: MonitorSampler, @unchecked Sendable {
                     }
                     cpuCoreDetail = CPUCoreDetail(
                         cores: cores,
-                        performanceUsage: perfUsage,
+                        performanceUsage: pUsage,
                         efficiencyUsage: eUsage,
                         superUsage: superUsage
                     )

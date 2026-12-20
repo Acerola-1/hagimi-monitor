@@ -26,10 +26,9 @@ struct ReportOverviewView: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("settings.colorSchemePreference") private var colorPreference = MonitorColorSchemePreference.vibrant.rawValue
 
     private var palette: ReportPalette {
-        ReportPalette(preference: MonitorColorSchemePreference(rawValue: colorPreference) ?? .vibrant, colorScheme: colorScheme)
+        ReportPalette(colorScheme: colorScheme)
     }
 
     var body: some View {
@@ -748,10 +747,9 @@ struct ReportOverviewMetricRow: View {
 
     @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("settings.colorSchemePreference") private var colorPreference = MonitorColorSchemePreference.vibrant.rawValue
 
     private var palette: ReportPalette {
-        ReportPalette(preference: MonitorColorSchemePreference(rawValue: colorPreference) ?? .vibrant, colorScheme: colorScheme)
+        ReportPalette(colorScheme: colorScheme)
     }
 
     var body: some View {
@@ -781,14 +779,14 @@ struct ReportOverviewMetricRow: View {
             .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
             .padding(16)
             .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                HoverShape.card
                     .fill(isHovered ? palette.cardHoverFill : palette.cardFill)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                HoverShape.card
                     .strokeBorder(isHovered ? tint.opacity(0.42) : palette.cardBorder, lineWidth: 0.75)
             }
-            .contentShape(.rect(cornerRadius: 12))
+            .contentShape(HoverShape.card)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

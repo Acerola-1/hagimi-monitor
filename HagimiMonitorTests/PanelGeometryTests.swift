@@ -81,7 +81,7 @@ struct PanelGeometryTests {
         #expect(registry.isReady)
         let frame = PanelGeometrySolver.solve(snapshot: registry.makeSnapshot()!, phases: [:])
         #expect(frame.bodyDocumentHeight == 32.5)
-        #expect(frame.windowContentSize == CGSize(width: 340, height: 72.5))
+        #expect(frame.windowContentSize == CGSize(width: 340, height: 68.5))
         #expect(frame.cardFrames["__footer__"]?.minY == 0)
     }
 
@@ -227,17 +227,16 @@ struct PanelGeometryTests {
 
         #expect(collapsedFrame.cardFrames["cpu"]?.origin.y == 0.0)
         #expect(collapsedFrame.cardFrames["cpu"]?.height == 34.0)
-        // 卡片间距 6pt
-        #expect(collapsedFrame.cardFrames["gpu"]?.origin.y == CGFloat(34 + 6))
+        // 主行之间保留 4pt，底栏在 34pt 热区上下各留 2pt。
+        #expect(collapsedFrame.cardFrames["gpu"]?.origin.y == CGFloat(34 + 4))
         #expect(collapsedFrame.cardFrames["gpu"]?.height == 34.0)
 
-        // 底部按钮间距 6pt，位置为 34 + 6 + 34 + 6 = 80
-        #expect(collapsedFrame.cardFrames["__footer__"]?.origin.y == CGFloat(80))
+        #expect(collapsedFrame.cardFrames["__footer__"]?.origin.y == 74)
         #expect(collapsedFrame.cardFrames["__footer__"]?.height == 34.0)
-        #expect(collapsedFrame.bodyDocumentHeight == CGFloat(80 + 34)) // 114
+        #expect(collapsedFrame.bodyDocumentHeight == 108)
 
-        // 窗口总高度: topMargin(8) + header(34) + headerToBody(4) + body(114) + bottomMargin(6) = 166
-        #expect(collapsedFrame.windowContentSize.height == CGFloat(166))
+        #expect(PanelGeometrySolver.panelTopMargin == PanelGeometrySolver.headerToBodySpacing)
+        #expect(collapsedFrame.windowContentSize.height == 156)
         #expect(collapsedFrame.windowContentSize.width == 340.0)
         #expect(!collapsedFrame.isCapped)
 
@@ -247,9 +246,9 @@ struct PanelGeometryTests {
             phases: ["cpu": 1.0, "gpu": 0]
         )
         #expect(expandedFrame.cardFrames["cpu"]?.height == 134.0)
-        #expect(expandedFrame.cardFrames["gpu"]?.origin.y == CGFloat(134 + 6))
-        #expect(expandedFrame.bodyDocumentHeight == CGFloat(114 + 100))
-        #expect(expandedFrame.windowContentSize.height == CGFloat(166 + 100))
+        #expect(expandedFrame.cardFrames["gpu"]?.origin.y == CGFloat(134 + 4))
+        #expect(expandedFrame.bodyDocumentHeight == CGFloat(108 + 100))
+        #expect(expandedFrame.windowContentSize.height == CGFloat(156 + 100))
     }
 
     @Test func solverEnforcesViewportCapAndMaintainsBottomMargin() {
@@ -281,8 +280,8 @@ struct PanelGeometryTests {
         )
 
         #expect(frame.isCapped)
-        // availableViewportCap = 150 - (8 + 34 + 4 + 6) = 98
-        #expect(frame.viewportHeight == 98)
+        // availableViewportCap = 150 - (6 + 34 + 6 + 2) = 102
+        #expect(frame.viewportHeight == 102)
         #expect(frame.windowContentSize.height == 150)
     }
 
@@ -439,7 +438,8 @@ extension PanelGeometryTests {
         snapshot.sections["display"]?.isAvailable = false
         let hidden = PanelGeometrySolver.solve(snapshot: snapshot, phases: ["display": 1, "screen": 1, "archive": 1])
         #expect(hidden.revealHeights["display"] == 0)
-        snapshot.contentHeightCap = 8 + 22 + 4 + 6
+        let chrome = snapshot.chromeStyle
+        snapshot.contentHeightCap = chrome.topInset + snapshot.panelHeaderHeight + chrome.headerSpacing + chrome.bottomInset
         let capped = PanelGeometrySolver.solve(snapshot: snapshot, phases: [:], scrollOffset: 1000)
         #expect(capped.viewportHeight == 0)
         #expect(capped.isCapped)
@@ -547,13 +547,13 @@ struct PinnedPanelFooterTests {
         let bottom = PanelGeometrySolver.solve(snapshot: snapshot, phases: ["cpu": 1], scrollOffset: 10000)
         #expect(top.cardFrames["__footer__"] == bottom.cardFrames["__footer__"])
         #expect(top.bodyDocumentHeight == 334)
-        #expect(top.viewportHeight == 108)
-        #expect(top.cardFrames["__footer__"]?.maxY == 148)
-        #expect(bottom.scrollOffset == 226)
+        #expect(top.viewportHeight == 116)
+        #expect(top.cardFrames["__footer__"]?.maxY == 152)
+        #expect(bottom.scrollOffset == 218)
         #expect(top.windowContentSize.height == 200)
         let closed = PanelGeometrySolver.solve(snapshot: snapshot, phases: [:])
         #expect(!closed.isCapped)
-        #expect(closed.cardFrames["__footer__"]?.minY == 40)
-        #expect(closed.windowContentSize.height == 126)
+        #expect(closed.cardFrames["__footer__"]?.minY == 36)
+        #expect(closed.windowContentSize.height == 118)
     }
 }

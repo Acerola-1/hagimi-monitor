@@ -128,8 +128,6 @@ extension View {
         modifier(CompatibleGlassEffect(cornerRadius: cornerRadius, fill: tint))
     }
 
-    /// 跨版本兼容的 `.glassEffect` 替代(自定义填充版):填充可以是渐变等任意视图,
-    /// 用于活力配色行 tint 的垂直衰减(见 `MonitorPalette.rowGlassFill`)。
     func compatibleGlassEffect(cornerRadius: CGFloat, borderColor: Color = .clear, @ViewBuilder fill: () -> some View) -> some View {
         modifier(CompatibleGlassEffect(cornerRadius: cornerRadius, fill: fill(), borderColor: borderColor))
     }
@@ -153,7 +151,7 @@ extension View {
 // MARK: - macOS 15 毛玻璃按钮样式
 
 /// 面板底部按钮样式:毛玻璃材质卡片，圆角与行卡相同。
-/// 深色铺上与平衡行玻璃相同的 22% 黑，避免裸玻璃在深色窗口上发亮。
+/// 深色叠加中性黑色，避免裸玻璃在深色窗口上发亮。
 /// 描边用 `materialButtonStroke`，所有这种按钮共用。
 private struct PanelMaterialButtonStyle: ButtonStyle {
     let minimumHeight: CGFloat?
@@ -165,11 +163,10 @@ private struct PanelMaterialButtonStyle: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous)
-        let palette = MonitorPalette(preference: .balanced, colorScheme: colorScheme)
+        let shape = HoverShape.control
+        let palette = MonitorPalette(colorScheme: colorScheme)
         return configuration.label
-            // 内边距与行卡片严格一致(同为 vertical 8):按钮高度与行同高,
-            // rowCornerRadius 在矮按钮上会被夹到 height/2 退化成胶囊。
+            // 保留行高，悬停层沿用控件圆角。
             .padding(.vertical, 8)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: minimumHeight ?? 0)

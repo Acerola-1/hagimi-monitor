@@ -50,6 +50,21 @@ nonisolated func isSystemProcessPath(_ path: String, includeSystemProcesses: Boo
     return path.isEmpty || systemProcessPathPrefixes.contains { path.hasPrefix($0) }
 }
 
+/// TOP 列表统一的进程过滤条件：在系统进程规则之外，面板实时排行可排除指定宿主 pid
+/// （通常为本应用自身），避免打开面板查看占用时因自身瞬时开销挤占前 5 名。
+/// 排除判定先于 `includeSystemProcesses`，即使用户开启“显示系统进程”也不让自身上榜。
+nonisolated func shouldExcludeTopProcess(
+    pid: pid_t,
+    path: String,
+    includeSystemProcesses: Bool,
+    excludedPID: pid_t? = nil
+) -> Bool {
+    if let excludedPID, pid == excludedPID {
+        return true
+    }
+    return isSystemProcessPath(path, includeSystemProcesses: includeSystemProcesses)
+}
+
 /// 系统目录下但仍应始终显示的 App(按可执行文件路径片段匹配)。
 /// 有意为之的特例:目前仅 Safari。它是用户主动使用的浏览器,网页(WebContent)内存
 /// 常占大头,但宿主进程在 /System/ 下会被系统进程规则误杀,导致网页内存完全不计入排名。
@@ -167,7 +182,11 @@ struct RawMemoryProcess: Sendable {
 /// 归属,但 responsible pid 能正确指向宿主 App。Chromium 系应用会主动放弃 responsibility
 /// (helper 的 responsible pid 指回自身),这类 helper 由 `processGroupKey` 沿同一 `.app`
 /// 包内的祖先链兜底归并。各分组内内存求和,即该 App 的总内存占用。
-nonisolated func sampleTopMemoryProcesses(limit: Int = 5, includeSystemProcesses: Bool = false) -> [RawMemoryProcess] {
+nonisolated func sampleTopMemoryProcesses(
+    limit: Int = 5,
+    includeSystemProcesses: Bool = false,
+    excludedPID: pid_t? = nil
+) -> [RawMemoryProcess] {
     let pids = allProcessIds()
     guard !pids.isEmpty else { return [] }
 
@@ -206,7 +225,12 @@ nonisolated func sampleTopMemoryProcesses(limit: Int = 5, includeSystemProcesses
         // 系统进程过滤:以宿主进程路径为准。
         // 路径为空通常是内核级进程(如 kernel_task),也归为系统进程。
         // Safari 等白名单 App 虽在系统目录下,但始终显示(否则网页内存无法计入)。
-        if isSystemProcessPath(hostPath, includeSystemProcesses: includeSystemProcesses) {
+        if shouldExcludeTopProcess(
+            pid: group.responsiblePid,
+            path: hostPath,
+            includeSystemProcesses: includeSystemProcesses,
+            excludedPID: excludedPID
+        ) {
             continue
         }
 

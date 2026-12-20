@@ -9,7 +9,7 @@ struct ModuleSettingsView: View {
 
     /// 与面板同源的调色板,供实时预览卡取令牌。
     private var palette: MonitorPalette {
-        MonitorPalette(preference: settings.colorSchemePreference, colorScheme: colorScheme)
+        MonitorPalette(colorScheme: colorScheme)
     }
 
     /// 内存压力主指标模式:预览行头与「压力」槽位示例随模式切换。
