@@ -167,7 +167,7 @@ struct MetricWidthAuditTests {
     /// 带标签胶囊把整行宽度留给读数，网络速率与电源功率都不依赖缩放或截断。
     @Test func pillsFitHeaderPillBudget() {
         let availableTextWidth = RowHeaderPillMetrics.width - 2 * RowHeaderPillMetrics.horizontalPadding
-        let pillFont = NSFont.monospacedDigitSystemFont(ofSize: RowHeaderPillMetrics.valueSize, weight: .medium)
+        let pillFont = RowHeaderPillMetrics.valueFont
 
         let worstTexts = [
             "1024 KB/s",
@@ -194,11 +194,11 @@ struct MetricWidthAuditTests {
         for language in languages {
             for key in ["panel.power.input", "panel.power.load", "panel.network.upload", "panel.network.download"] {
                 let label = try localized(key, language)
-                #expect(width(label, font: .systemFont(ofSize: RowHeaderPillMetrics.labelSize)) <= budget)
+                #expect(width(label, font: RowHeaderPillMetrics.labelFont) <= budget)
             }
         }
         for value in ["999.9 W", "188.0 W", "13.1 W", "—"] {
-            #expect(width(value, font: .monospacedDigitSystemFont(ofSize: RowHeaderPillMetrics.valueSize, weight: .medium)) <= budget)
+            #expect(width(value, font: RowHeaderPillMetrics.valueFont) <= budget)
         }
     }
 

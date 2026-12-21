@@ -1507,7 +1507,7 @@ private struct DisplayBrightnessPill: View {
     var body: some View {
         layout {
             Text(title)
-                .font(.system(size: RowHeaderPillMetrics.labelSize))
+                .font(Font(RowHeaderPillMetrics.labelFont))
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
                 .frame(maxWidth: isSingleReading ? .infinity : nil)
@@ -1515,8 +1515,7 @@ private struct DisplayBrightnessPill: View {
                 Image(systemName: "sun.max")
                     .font(.system(size: 8, weight: .semibold))
                 Text(value == "--" ? "—" : value)
-                    .font(.system(size: RowHeaderPillMetrics.valueSize, weight: .medium))
-                    .monospacedDigit()
+                    .font(Font(RowHeaderPillMetrics.valueFont))
             }
             .foregroundStyle(theme.valueText)
             .frame(maxWidth: isSingleReading ? .infinity : nil)

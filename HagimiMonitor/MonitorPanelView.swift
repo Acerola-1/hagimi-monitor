@@ -2770,6 +2770,10 @@ private struct PanelCardBrightenModifier: ViewModifier {
     }
 }
 
+private extension Font {
+    static let panelMainReading = Font.system(size: 13, weight: .bold).monospacedDigit()
+}
+
 extension View {
     /// 行卡常驻白亮;挂载点必须在 compatibleGlassEffect 之前:提亮层要落在
     /// 玻璃与内容之间,挂到玻璃之后会沉进玻璃底下不可见。
@@ -2786,13 +2790,11 @@ extension Text {
     }
 
     func monitorPanelReadingFont() -> some View {
-        self.font(.body.weight(.semibold)).monospacedDigit()
+        self.font(.panelMainReading)
     }
 
     func monitorPanelMetricLabelFont() -> some View {
-        self
-            .font(.callout.weight(.medium))
-            .kerning(0.15)
+        self.font(.system(size: 12.5, weight: .semibold))
     }
 
     func monitorPanelCaptionFont(_ style: Font.TextStyle = .subheadline, weight: Font.Weight = .medium) -> some View {
@@ -3628,7 +3630,7 @@ private struct BluetoothGlassRow: View, Equatable {
                         .monitorPanelModuleTitleSlot()
 
                     Text(devices.isEmpty ? "--" : module.summary)
-                        .font(devices.isEmpty ? .subheadline : .body.weight(.semibold))
+                        .font(devices.isEmpty ? .subheadline : .panelMainReading)
                         .foregroundStyle(devices.isEmpty ? theme.captionText : theme.valueText)
                         .lineLimit(1)
                         .overlay(alignment: .trailing) {

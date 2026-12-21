@@ -27,7 +27,7 @@ struct StorageHeaderReadingsTests {
     }
 
     @MainActor @Test func storageHeaderWorstRatesFitSharedPill() {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: RowHeaderPillMetrics.valueSize, weight: .medium)
+        let font = RowHeaderPillMetrics.valueFont
         let budget = RowHeaderPillMetrics.width - 2 * RowHeaderPillMetrics.horizontalPadding
         for value in ["1023 B/s", "1024 KB/s", "1024 MB/s", "999 GB/s", "9.9 GB/s", "999.99 GB", "99999 MB", "—"] {
             let width = (value as NSString).size(withAttributes: [.font: font]).width
