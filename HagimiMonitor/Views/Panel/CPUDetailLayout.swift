@@ -140,7 +140,7 @@ struct CPUUsageStrip: View {
                     let title = localizedMetricName(kind: .cpu, id: metric.name)
                     HStack(spacing: 4) {
                         Circle().fill(tint(metric.name)).frame(width: 5, height: 5)
-                        Text(title).monitorPanelCaptionFont().foregroundStyle(theme.secondaryText)
+                        Text(title).monitorPanelCaptionFont(.footnote).foregroundStyle(theme.secondaryText)
                         Text(localizedMetricValue(kind: .cpu, metric: metric))
                             .font(.subheadline.weight(.semibold)).monospacedDigit()
                             .foregroundStyle(theme.primaryText)

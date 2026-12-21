@@ -1338,7 +1338,7 @@ struct CPUCoresDetail: View {
         let title = StaticMetricSizing.panelLanguage.hasPrefix("zh") ? "\(full) \(short)" : full
         return HStack(spacing: 3) {
             Text(compact ? short : title)
-                .monitorPanelCaptionFont()
+                .monitorPanelCaptionFont(.footnote)
                 .foregroundStyle(theme.secondaryText)
             Spacer(minLength: 0)
             Text(value)
@@ -1586,6 +1586,60 @@ private struct CoreLoadRing: View {
     }
 }
 
+/// 展开区的读数和单位共用基线，百分号保持与数字同字重。
+struct PanelDetailReading: View {
+    let text: String
+    let unitColor: Color
+    var metric: MonitorMetric? = nil
+    var minimumScale: CGFloat = 1
+
+    var body: some View {
+        let parts = Self.split(text, metric: metric)
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(parts.number)
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                .truncationMode(.middle)
+                .minimumScaleFactor(minimumScale)
+                .layoutPriority(2)
+            if let unit = parts.unit {
+                Text(unit)
+                    .monitorPanelCaptionFont(.footnote)
+                    .foregroundStyle(unitColor)
+                    .fixedSize()
+                    .layoutPriority(2)
+            }
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text))
+    }
+
+    /// 采样已标注的单位优先。容量和速率会自动切换量级，只对这些指标和
+    /// 进程、卷、功率图的格式化读数识别后缀，避免误拆网络名称等自由文本。
+    nonisolated static func split(_ text: String, metric: MonitorMetric? = nil) -> (number: String, unit: String?) {
+        if text.hasSuffix("%") { return (text, nil) }
+        if let unit = metric?.unit {
+            guard !unit.isEmpty, text.hasSuffix(unit), text.count > unit.count else { return (text, nil) }
+            return (String(text.dropLast(unit.count)).trimmingCharacters(in: .whitespaces),
+                    unit.trimmingCharacters(in: .whitespaces))
+        }
+        switch metric?.name {
+        case nil, "used", "free", "total", "compressed", "swap-used", "gpu-memory", "allocated",
+             "upload", "download", "disk-read-rate", "disk-write-rate":
+            guard let space = text.lastIndex(where: { $0.isWhitespace }) else { return (text, nil) }
+            let unit = text[text.index(after: space)...]
+            switch unit {
+            case "B", "KB", "MB", "GB", "TB", "B/s", "KB/s", "MB/s", "GB/s", "W":
+                return (String(text[..<space]), String(unit))
+            default:
+                return (text, nil)
+            }
+        default:
+            return (text, nil)
+        }
+    }
+}
+
 /// 明细指标网格:供电页与健康页共用同一套逐格内衬排版(供电页在
 /// PowerDetailPages 中直接引用,故不设为 private)。
 struct MetricDetailGrid: View {
@@ -1743,7 +1797,7 @@ struct MetricDetailGrid: View {
         return insetCell(
             HStack(spacing: 4) {
                 Text(labelText)
-                    .monitorPanelCaptionFont()
+                    .monitorPanelCaptionFont(.footnote)
                     .foregroundStyle(theme.captionText)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -1783,7 +1837,7 @@ struct MetricDetailGrid: View {
         let cell = insetCell(
             HStack(spacing: MetricGridMetrics.cellHStackSpacing) {
                 Text(labelText)
-                    .monitorPanelCaptionFont()
+                    .monitorPanelCaptionFont(.footnote)
                     .foregroundStyle(theme.captionText)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -1811,51 +1865,16 @@ struct MetricDetailGrid: View {
         return AnyView(cell)
     }
 
-    /// 数值/单位两段组合:加粗数值使用等宽数字,单位 caption 弱化;
-    /// `%` 紧贴数字且保持同字重同色彩,其余字母单位走后缀弱化;
-    /// 无 unit 标记或后缀不匹配("--"、文本态、长值)时回退整串渲染,
-    /// 整串回退走中部截断——SSID/IP/IPv6 等无界值保留中段可辨识部分。
-    /// 两段同 layoutPriority(2) 一起预留宽度,单位另加 fixedSize:
-    /// 单位若掉到默认优先级,窄格中会被挤成省略号。
-    /// 数字加 minimumScaleFactor:值偶尔超宽(超出静态登记口径的硬件极值)
-    /// 时收缩字号代替截断,下限 75% 仍可读。
     private func splitValue(_ metric: MonitorMetric, text: String) -> some View {
-        let parts = splitValueUnit(text, unit: metric.unit)
-        return HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(parts.number)
-                .font(.subheadline.weight(.bold)).monospacedDigit()
-                .foregroundStyle(metricValueColor(metric))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .minimumScaleFactor(0.75)
-                .layoutPriority(2)
-            if let unit = parts.unit {
-                Text(unit)
-                    .monitorPanelCaptionFont()
-                    .foregroundStyle(theme.captionText)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .layoutPriority(2)
-            }
-        }
-    }
-
-    /// 按采样侧标注的单位后缀拆分文案;`%` 保持紧贴整体渲染,其余不命中时返回整串。
-    private func splitValueUnit(_ text: String, unit: String?) -> (number: String, unit: String?) {
-        if unit == "%" || text.hasSuffix("%") {
-            return (text, nil)
-        }
-        guard let unit, !unit.isEmpty, text.hasSuffix(unit), text.count > unit.count else {
-            return (text, nil)
-        }
-        return (String(text.dropLast(unit.count)), unit)
+        PanelDetailReading(text: text, unitColor: theme.captionText, metric: metric, minimumScale: 0.75)
+            .foregroundStyle(metricValueColor(metric))
     }
 
     /// Wi-Fi 信号单元:升序四格信号条 + dBm 读数,等级由 RSSI 阈值换算。
     private func wifiSignalCell(labelText: String, metric: MonitorMetric) -> some View {
         HStack(spacing: MetricGridMetrics.cellHStackSpacing) {
             Text(labelText)
-                .monitorPanelCaptionFont()
+                .monitorPanelCaptionFont(.footnote)
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
                 .layoutPriority(1)
@@ -2038,7 +2057,7 @@ private struct StorageVolumeRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     Text(volume.name)
-                        .monitorPanelCaptionFont(weight: .semibold)
+                        .monitorPanelCaptionFont(.footnote, weight: .semibold)
                         .foregroundStyle(theme.primaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -2047,7 +2066,7 @@ private struct StorageVolumeRow: View {
                     Spacer(minLength: 8)
 
                     Text("\(volume.clampedPercentage)%")
-                        .monitorPanelMonoFont(.subheadline, weight: .semibold)
+                        .font(.subheadline.weight(.semibold)).monospacedDigit()
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
                         .padding(.horizontal, 6)
@@ -2079,16 +2098,12 @@ private struct StorageVolumeStat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label)
-                .monitorPanelCaptionFont()
+                .monitorPanelCaptionFont(.footnote)
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
 
-            Text(value)
-                .monitorPanelMonoFont(.subheadline, weight: .semibold)
+            PanelDetailReading(text: value, unitColor: theme.captionText, minimumScale: 0.78)
                 .foregroundStyle(theme.secondaryText)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .minimumScaleFactor(0.78)
                 .help(value)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3074,7 +3089,7 @@ private struct TopProcessList: View {
                                     .frame(width: 16, height: 16)
 
                                 Text(proc.name)
-                                    .monitorPanelCaptionFont()
+                                    .monitorPanelCaptionFont(.footnote)
                                     .foregroundStyle(theme.primaryText)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
@@ -3087,10 +3102,8 @@ private struct TopProcessList: View {
                             }
                         } trailing: {
                             HStack(spacing: 4) {
-                                Text(proc.valueText)
-                                    .monitorPanelMonoFont(.subheadline)
+                                PanelDetailReading(text: proc.valueText, unitColor: theme.captionText)
                                     .foregroundStyle(kind == .cpu ? theme.primaryText : theme.valueText)
-                                    .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .layoutPriority(1)
 
@@ -3098,7 +3111,7 @@ private struct TopProcessList: View {
                                 // GPU 时间,空值(旧驱动/未上报)时不渲染。
                                 if let apiText = proc.apiText {
                                     Text(apiText)
-                                        .monitorPanelCaptionFont(weight: .regular)
+                                        .monitorPanelCaptionFont(.footnote, weight: .regular)
                                         .foregroundStyle(theme.captionText)
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
@@ -3284,7 +3297,7 @@ private struct ProcessPlaceholderRow: View {
             Color.clear
                 .frame(width: 16, height: 16)
             Text("—")
-                .monitorPanelCaptionFont()
+                .monitorPanelCaptionFont(.footnote)
                 .foregroundStyle(theme.secondaryText.opacity(0.5))
             Spacer(minLength: 4)
             Text("—")
@@ -3947,7 +3960,7 @@ private struct ProcessRowView: View {
                         .frame(width: 16, height: 16)
 
                     Text(row.name)
-                        .monitorPanelCaptionFont()
+                        .monitorPanelCaptionFont(.footnote)
                         .foregroundStyle(theme.primaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -3970,9 +3983,7 @@ private struct ProcessRowView: View {
             Text(symbol)
                 .monitorPanelMonoFont(.subheadline, weight: .medium)
                 .foregroundStyle(theme.captionText)
-            Text(value)
-                .font(.system(size: RowHeaderPillMetrics.valueSize, weight: .medium))
-                .monospacedDigit()
+            PanelDetailReading(text: value, unitColor: theme.captionText)
                 .foregroundStyle(theme.valueText)
                 .frame(width: RowHeaderPillMetrics.valueWidth, alignment: .trailing)
         }

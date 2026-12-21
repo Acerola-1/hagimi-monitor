@@ -346,18 +346,21 @@ struct QuickToolsEntryButton: View {
         } label: {
             Label(String(localized: "panel.tools"), systemImage: "wrench.and.screwdriver")
                 .lineLimit(1)
+                // 以标签末端定位，状态切换时图标和文字仍在按钮中央。
+                .overlay(alignment: .trailing) {
+                    Circle()
+                        .fill(theme.palette.quickToolTint)
+                        .frame(width: 5, height: 5)
+                        .alignmentGuide(.trailing) { $0[.leading] - 5 }
+                        .opacity(store.anyActive ? 1 : 0)
+                        .animation(.easeInOut(duration: 0.18), value: store.anyActive)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(PanelFooterButtonStyle(theme: theme, isPresented: store.isPopoverPresented))
         .background(QuickToolsAnchorView(box: anchor))
-        .overlay(alignment: .topTrailing) {
-            Circle()
-                .fill(theme.palette.quickToolTint)
-                .frame(width: 5, height: 5)
-                .padding(.trailing, 12)
-                .opacity(store.anyActive ? 1 : 0)
-                .animation(.easeInOut(duration: 0.18), value: store.anyActive)
-        }
     }
 }
 

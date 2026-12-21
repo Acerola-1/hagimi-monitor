@@ -82,14 +82,12 @@ struct PowerFlowDiagram: View {
     private var adapterNode: some View {
         VStack(spacing: 1) {
             Text(adapterLabel)
-                .monitorPanelCaptionFont()
+                .monitorPanelCaptionFont(.footnote)
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(adapterValueText)
-                .monitorPanelMonoFont(.subheadline, weight: .semibold)
+            PanelDetailReading(text: adapterValueText, unitColor: theme.captionText)
                 .foregroundStyle(theme.valueText)
-                .lineLimit(1)
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 4)
@@ -120,13 +118,11 @@ struct PowerFlowDiagram: View {
     private var systemNode: some View {
         VStack(spacing: 1) {
             Text(String(localized: "panel.power-flow.system"))
-                .monitorPanelCaptionFont()
+                .monitorPanelCaptionFont(.footnote)
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
-            Text(wattString(systemWatts))
-                .monitorPanelMonoFont(.subheadline, weight: .semibold)
+            PanelDetailReading(text: wattString(systemWatts), unitColor: theme.captionText)
                 .foregroundStyle(theme.valueText)
-                .lineLimit(1)
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 4)
