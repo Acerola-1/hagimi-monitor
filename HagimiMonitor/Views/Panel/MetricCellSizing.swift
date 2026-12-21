@@ -33,7 +33,7 @@ enum StaticMetricSizing {
     static let cellHorizontalSpacing: CGFloat =
         MetricGridMetrics.cellHStackSpacing + MetricGridMetrics.cellSpacerMinLength
 
-    /// 网格使用 .subheadline 和等宽数字。审计保留 13pt 的保守上界，
+    /// 明细标签、单位用 .footnote，数值用 .subheadline 等宽数字。审计保留 13pt 的保守上界，
     /// 为字距和不同系统的字形差异预留空间，不参与运行时布局。
     static let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
@@ -190,8 +190,8 @@ extension StaticMetricSizing {
         AuditEntry(kind: .gpu, name: "usage", layout: .measured(WorstValue(number: "100%", unit: nil))),
         // 时钟态驻留是「档位 + 占比」的组合串,最宽形态 P15 100%;限频与功耗上限为百分比。
         AuditEntry(kind: .gpu, name: "clock-state", layout: .measured(WorstValue(number: "P15 100%", unit: nil))),
-        AuditEntry(kind: .gpu, name: "gpu-memory", layout: .measured(WorstValue(number: "99.99 GB", unit: nil))),
-        AuditEntry(kind: .gpu, name: "allocated", layout: .measured(WorstValue(number: "99.9 GB", unit: nil))),
+        AuditEntry(kind: .gpu, name: "gpu-memory", layout: .measured(WorstValue(number: "99.99", unit: "GB"))),
+        AuditEntry(kind: .gpu, name: "allocated", layout: .measured(WorstValue(number: "99.9", unit: "GB"))),
         AuditEntry(kind: .gpu, name: "render", layout: .measured(WorstValue(number: "100%", unit: nil))),
         AuditEntry(kind: .gpu, name: "tiler", layout: .measured(WorstValue(number: "100%", unit: nil))),
         AuditEntry(kind: .gpu, name: "temperature", layout: .measured(WorstValue(number: "100", unit: "°C"))),
@@ -199,24 +199,24 @@ extension StaticMetricSizing {
         AuditEntry(kind: .gpu, name: "power-cap", layout: .measured(WorstValue(number: "100%", unit: nil))),
         // 内存(used/swap/compressed 为任意小数,契约覆盖 ≤128GB 常规内存;
         // total 为整 GiB;swap 用短标签(en「Swap」/zh「交换」)换得半行)
-        AuditEntry(kind: .memory, name: "used", layout: .measured(WorstValue(number: "99.99 GB", unit: nil))),
+        AuditEntry(kind: .memory, name: "used", layout: .measured(WorstValue(number: "99.99", unit: "GB"))),
         AuditEntry(kind: .memory, name: "pressure", layout: .enumMeasured(valueKeys: [
             "memory-pressure.normal", "memory-pressure.warning", "memory-pressure.critical"
         ])),
-        AuditEntry(kind: .memory, name: "swap-used", layout: .measured(WorstValue(number: "99.99 GB", unit: nil))),
-        AuditEntry(kind: .memory, name: "total", layout: .measured(WorstValue(number: "512 GB", unit: nil))),
-        AuditEntry(kind: .memory, name: "compressed", layout: .measured(WorstValue(number: "99.99 GB", unit: nil))),
+        AuditEntry(kind: .memory, name: "swap-used", layout: .measured(WorstValue(number: "99.99", unit: "GB"))),
+        AuditEntry(kind: .memory, name: "total", layout: .measured(WorstValue(number: "512", unit: "GB"))),
+        AuditEntry(kind: .memory, name: "compressed", layout: .measured(WorstValue(number: "99.99", unit: "GB"))),
         AuditEntry(kind: .memory, name: "memory-bandwidth", layout: .measured(WorstValue(number: "888.8", unit: "GB/s"))),
         AuditEntry(kind: .memory, name: "usage", layout: .specialForm),
         // 存储(bytes() 千进制,内置磁盘上界 8TB 输出 "8,000 GB")
-        AuditEntry(kind: .storage, name: "used", layout: .measured(WorstValue(number: "8,000 GB", unit: nil))),
-        AuditEntry(kind: .storage, name: "free", layout: .measured(WorstValue(number: "8,000 GB", unit: nil))),
-        AuditEntry(kind: .storage, name: "total", layout: .measured(WorstValue(number: "8,000 GB", unit: nil))),
+        AuditEntry(kind: .storage, name: "used", layout: .measured(WorstValue(number: "8,000", unit: "GB"))),
+        AuditEntry(kind: .storage, name: "free", layout: .measured(WorstValue(number: "8,000", unit: "GB"))),
+        AuditEntry(kind: .storage, name: "total", layout: .measured(WorstValue(number: "8,000", unit: "GB"))),
         AuditEntry(kind: .storage, name: "smart", layout: .enumMeasured(valueKeys: ["storage-smart.verified", "storage-smart.failing"])),
         // 网络(bytesPerSecond 整串渲染;万兆以内最宽 "9.9 GB/s";
         // 地址/SSID 为无界长值,登记最宽已知形态)
-        AuditEntry(kind: .network, name: "upload", layout: .measured(WorstValue(number: "9.9 GB/s", unit: nil))),
-        AuditEntry(kind: .network, name: "download", layout: .measured(WorstValue(number: "9.9 GB/s", unit: nil))),
+        AuditEntry(kind: .network, name: "upload", layout: .measured(WorstValue(number: "9.9", unit: "GB/s"))),
+        AuditEntry(kind: .network, name: "download", layout: .measured(WorstValue(number: "9.9", unit: "GB/s"))),
         AuditEntry(kind: .network, name: "wifi-rssi", layout: .measured(WorstValue(number: "-100 dBm", unit: nil))),
         AuditEntry(kind: .network, name: "gateway-latency", layout: .measured(WorstValue(number: "999 ms", unit: nil))),
         AuditEntry(kind: .network, name: "wifi-ssid", layout: .measured(WorstValue(number: "Network-Name-5GHz", unit: nil))),

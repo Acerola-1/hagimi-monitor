@@ -68,6 +68,19 @@ struct GeneralSettingsView: View {
                     .compatibleTabPickerStyle()
                     .frame(width: Self.segmentedPickerWidth)
                 }
+
+                SettingsDivider()
+
+                SettingsRow(title: String(localized: "settings.panelStyle")) {
+                    Picker(String(localized: "settings.panelStyle"), selection: $settings.panelStyle) {
+                        ForEach(PanelStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(width: Self.segmentedPickerWidth)
+                }
             }
 
             MenuBarDisplaySettingsSection(settings: settings, store: store)

@@ -348,16 +348,12 @@ struct QuickToolsEntryButton: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(PanelFooterButtonStyle(theme: theme, isPresented: store.isPopoverPresented))
+        .buttonStyle(PanelFooterButtonStyle(
+            theme: theme,
+            isPresented: store.isPopoverPresented,
+            showsActivityDot: store.anyActive
+        ))
         .background(QuickToolsAnchorView(box: anchor))
-        .overlay(alignment: .topTrailing) {
-            Circle()
-                .fill(theme.palette.quickToolTint)
-                .frame(width: 5, height: 5)
-                .padding(.trailing, 12)
-                .opacity(store.anyActive ? 1 : 0)
-                .animation(.easeInOut(duration: 0.18), value: store.anyActive)
-        }
     }
 }
 
@@ -365,26 +361,40 @@ struct QuickToolsEntryButton: View {
 struct PanelFooterButtonStyle: ButtonStyle {
     let theme: MonitorPanelTheme
     var isPresented = false
+    var showsActivityDot = false
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        // 仅收紧背景，保留整行命中范围。
         let inset = PanelChromeStyle.monitor.horizontalInset
-        let highlight = HoverShape.control
+        let style = theme.palette.style
+        let highlight = RoundedRectangle(cornerRadius: style.rowRadius, style: .continuous)
         configuration.label
+            .foregroundStyle(hovering && !style.isClassic ? theme.primaryText : theme.secondaryText)
             .frame(maxWidth: .infinity, minHeight: MonitorConstants.panelRowHeaderHeight)
             .background {
                 highlight.fill(configuration.isPressed ? theme.captionText.opacity(0.18)
-                               : hovering ? theme.captionText.opacity(0.09) : Color.clear)
+                               : hovering ? theme.captionText.opacity(style.isClassic ? 0.09 : 0.075) : Color.clear)
                     .overlay {
                         highlight.strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
                             .opacity(isPresented ? 1 : 0)
                             .animation(.easeInOut(duration: 0.18), value: isPresented)
                     }
-                    .padding(.vertical, inset - PanelGeometrySolver.footerVerticalInset)
+                    // 角标跟随高亮轮廓，宽面板仅限制底色宽度，保留整列点击范围。
+                    .overlay(alignment: .topTrailing) {
+                        Circle()
+                            .fill(theme.palette.quickToolTint)
+                            .frame(width: 5, height: 5)
+                            .padding(.top, 4)
+                            .padding(.trailing, 11)
+                            .opacity(showsActivityDot ? 1 : 0)
+                            .animation(.easeInOut(duration: 0.18), value: showsActivityDot)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: style.isClassic ? .infinity : 110)
+                    .padding(.vertical, style.isClassic ? 0 : inset - PanelGeometrySolver.footerVerticalInset)
                     .allowsHitTesting(false)
             }
-            .contentShape(highlight)
+            .contentShape(style.isClassic ? highlight : HoverShape.control)
             .onHover { hovering = $0 }
     }
 }

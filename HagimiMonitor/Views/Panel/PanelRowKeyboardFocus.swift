@@ -32,6 +32,7 @@ private struct PanelRowKeyboardFocusModifier: ViewModifier {
     var activate: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.panelStyle) private var panelStyle
     @FocusState private var isFocused: Bool
     @State private var showsRing = false
 
@@ -55,7 +56,7 @@ private struct PanelRowKeyboardFocusModifier: ViewModifier {
             .modifier(PanelRowActivationAction(enabled: canActivate, action: activate))
             .overlay {
                 if isFocused && showsRing {
-                    RoundedRectangle(cornerRadius: CGFloat(MonitorConstants.rowCornerRadius), style: .continuous)
+                    RoundedRectangle(cornerRadius: panelStyle.rowRadius, style: .continuous)
                         .inset(by: 1)
                         .strokeBorder(ring, lineWidth: 1.5)
                         .allowsHitTesting(false)

@@ -5,8 +5,8 @@ enum RowHeaderPillMetrics {
     static let width: CGFloat = 70
     /// 维持原有读数槽尺寸，确保不同模块的两列数值对齐。
     static let height: CGFloat = 30
-    static let labelSize: CGFloat = 11
-    static let valueSize: CGFloat = labelSize
+    static let labelFont = NSFont.systemFont(ofSize: 10, weight: .regular)
+    static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
     static let horizontalPadding: CGFloat = 5
     static let valueWidth = width - 2 * horizontalPadding
     static let verticalPadding = (MonitorConstants.panelRowHeaderHeight - height) / 2
@@ -23,12 +23,11 @@ struct MetricLabelPill: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(title)
-                .font(.system(size: RowHeaderPillMetrics.labelSize))
+                .font(Font(RowHeaderPillMetrics.labelFont))
                 .foregroundStyle(theme.captionText)
                 .fixedSize()
             Text(value)
-                .font(.system(size: RowHeaderPillMetrics.valueSize, weight: .medium))
-                .monospacedDigit()
+                .font(Font(RowHeaderPillMetrics.valueFont))
                 .foregroundStyle(theme.valueText)
                 .fixedSize()
         }

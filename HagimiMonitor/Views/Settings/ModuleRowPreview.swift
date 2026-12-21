@@ -73,11 +73,11 @@ struct ModuleRowPreview: View {
             }
         }
         .background(
-            palette.cardFill
-                .clipShape(RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous))
+            palette.rowGlassFill(for: kind)
+                .clipShape(RoundedRectangle(cornerRadius: palette.style.rowRadius, style: .continuous))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: palette.style.rowRadius, style: .continuous)
                 .strokeBorder(palette.cardBorderColor, lineWidth: 0.5)
                 .allowsHitTesting(false)
         )

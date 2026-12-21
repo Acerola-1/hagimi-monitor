@@ -305,9 +305,9 @@ struct DisplaySection: View {
             NSLog("[panel-bench] display=%d", expanded ? 1 : 0)
         }
         .panelCardBrighten()
-        .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
+        .compatibleGlassEffect(cornerRadius: theme.palette.style.rowRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.palette.cardFill
+            theme.palette.rowGlassFill(for: nil)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             // 仅展开期间跟随插拔/分辨率变化;收起时不刷新,零额外开销。
@@ -600,9 +600,9 @@ struct DisplaySection: View {
             NSLog("[panel-bench] display=%d", expanded ? 1 : 0)
         }
         .panelCardBrighten()
-        .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
+        .compatibleGlassEffect(cornerRadius: theme.palette.style.rowRadius,
                                borderColor: theme.cardBorderColor) {
-            palette.cardFill
+            palette.rowGlassFill(for: nil)
         }
     }
 
@@ -1507,7 +1507,7 @@ private struct DisplayBrightnessPill: View {
     var body: some View {
         layout {
             Text(title)
-                .font(.system(size: RowHeaderPillMetrics.labelSize))
+                .font(Font(RowHeaderPillMetrics.labelFont))
                 .foregroundStyle(theme.captionText)
                 .lineLimit(1)
                 .frame(maxWidth: isSingleReading ? .infinity : nil)
@@ -1515,8 +1515,7 @@ private struct DisplayBrightnessPill: View {
                 Image(systemName: "sun.max")
                     .font(.system(size: 8, weight: .semibold))
                 Text(value == "--" ? "—" : value)
-                    .font(.system(size: RowHeaderPillMetrics.valueSize, weight: .medium))
-                    .monospacedDigit()
+                    .font(Font(RowHeaderPillMetrics.valueFont))
             }
             .foregroundStyle(theme.valueText)
             .frame(maxWidth: isSingleReading ? .infinity : nil)

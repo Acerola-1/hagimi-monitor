@@ -12,6 +12,24 @@ import Testing
 struct MetricWidthAuditTests {
     private let languages = ["zh-Hans", "en"]
 
+    @Test func expandedReadingsSeparateUnitsWithoutChangingTextValues() {
+        func check(_ text: String, name: String, unit: String? = nil, number: String, suffix: String?) {
+            let metric = MonitorMetric(name: name, value: text, unit: unit)
+            let parts = PanelDetailReading.split(text, metric: metric)
+            #expect(parts.number == number)
+            #expect(parts.unit == suffix)
+        }
+        check("22.84 GB", name: "used", number: "22.84", suffix: "GB")
+        check("63.9 MB", name: "swap-used", number: "63.9", suffix: "MB")
+        check("28.7 GB/s", name: "memory-bandwidth", unit: " GB/s", number: "28.7", suffix: "GB/s")
+        check("123 KB/s", name: "download", number: "123", suffix: "KB/s")
+        check("46°C", name: "temperature", unit: "°C", number: "46", suffix: "°C")
+        check("71%", name: "usage", unit: "%", number: "71%", suffix: nil)
+        check("--", name: "power", unit: " W", number: "--", suffix: nil)
+        check("Office GB", name: "wifi-ssid", number: "Office GB", suffix: nil)
+        #expect(PanelDetailReading.split("1.25 W").unit == "W")
+    }
+
     /// xcstrings 源文件:测试文件位于 HagimiMonitorTests/,仓库根为上两级。
     private let xcstringsURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
@@ -149,7 +167,7 @@ struct MetricWidthAuditTests {
     /// 带标签胶囊把整行宽度留给读数，网络速率与电源功率都不依赖缩放或截断。
     @Test func pillsFitHeaderPillBudget() {
         let availableTextWidth = RowHeaderPillMetrics.width - 2 * RowHeaderPillMetrics.horizontalPadding
-        let pillFont = NSFont.monospacedDigitSystemFont(ofSize: RowHeaderPillMetrics.valueSize, weight: .medium)
+        let pillFont = RowHeaderPillMetrics.valueFont
 
         let worstTexts = [
             "1024 KB/s",
@@ -176,11 +194,11 @@ struct MetricWidthAuditTests {
         for language in languages {
             for key in ["panel.power.input", "panel.power.load", "panel.network.upload", "panel.network.download"] {
                 let label = try localized(key, language)
-                #expect(width(label, font: .systemFont(ofSize: RowHeaderPillMetrics.labelSize)) <= budget)
+                #expect(width(label, font: RowHeaderPillMetrics.labelFont) <= budget)
             }
         }
         for value in ["999.9 W", "188.0 W", "13.1 W", "—"] {
-            #expect(width(value, font: .monospacedDigitSystemFont(ofSize: RowHeaderPillMetrics.valueSize, weight: .medium)) <= budget)
+            #expect(width(value, font: RowHeaderPillMetrics.valueFont) <= budget)
         }
     }
 

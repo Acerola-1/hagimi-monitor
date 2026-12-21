@@ -184,6 +184,7 @@ final class MonitorSettings: ObservableObject {
     @Published private(set) var launchAtLoginError: String?
     @Published private(set) var launchAtLoginNeedsApproval = false
     @Published var languagePreference: AppLanguagePreference = .system
+    @Published var panelStyle: PanelStyle = .jetBrains
     @Published var themePreference: AppThemePreference = .system
     @Published var liquidGlassEnabled: Bool = false
     @Published var ringSource: HaloRingSource = .combined
@@ -316,7 +317,8 @@ final class MonitorSettings: ObservableObject {
         let languageRawValue = defaults.string(forKey: Keys.languagePreference) ?? AppLanguagePreference.system.rawValue
         languagePreference = AppLanguagePreference(rawValue: languageRawValue) ?? .system
 
-        // 旧配色方案已停用，保留独立设置的明暗外观。
+        // 旧配色键曾有自动写入的默认值，不能用它判定用户是否选过面板主题。
+        panelStyle = defaults.string(forKey: Keys.panelStyle).flatMap(PanelStyle.init(rawValue:)) ?? .jetBrains
         defaults.removeObject(forKey: Keys.legacyColorSchemePreference)
         liquidGlassEnabled = defaults.bool(forKey: Keys.liquidGlassEnabled)
 
@@ -1129,6 +1131,13 @@ final class MonitorSettings: ObservableObject {
             }
             .store(in: &cancellables)
 
+        $panelStyle
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.persist(newValue.rawValue, forKey: Keys.panelStyle)
+            }
+            .store(in: &cancellables)
+
         $liquidGlassEnabled
             .dropFirst()
             .sink { [weak self] newValue in
@@ -1525,6 +1534,7 @@ final class MonitorSettings: ObservableObject {
 }
 
 private enum Keys {
+    static let panelStyle = "settings.panelStyle"
     static let themePreference = "settings.themePreference"
     static let languagePreference = "settings.languagePreference"
     static let legacyColorSchemePreference = "settings.colorSchemePreference"

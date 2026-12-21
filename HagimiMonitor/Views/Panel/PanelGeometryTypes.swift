@@ -23,6 +23,7 @@ struct GeometryEnvironmentToken: Equatable, Sendable {
     var dynamicTypeSize: String
     var backingScale: CGFloat
     var structureSignature: String
+    var panelStyle: PanelStyle = .jetBrains
 }
 
 /// 单个分区的自然尺寸与层级信息。
