@@ -121,6 +121,7 @@ struct NativePanelHostingTests {
     private final class RenderProbe {
         var values: [Int] = []
         var locales: [String] = []
+        var styles: [PanelStyle] = []
         var enabledStates: [Bool] = []
     }
 
@@ -129,11 +130,13 @@ struct NativePanelHostingTests {
         let value: Int
         let height: CGFloat
         @Environment(\.locale) private var locale
+        @Environment(\.panelStyle) private var panelStyle
         @Environment(\.isEnabled) private var isEnabled
         static func == (lhs: Self, rhs: Self) -> Bool { lhs.value == rhs.value && lhs.height == rhs.height }
         var body: some View {
             let _ = probe.values.append(value)
             let _ = probe.locales.append(locale.identifier)
+            let _ = probe.styles.append(panelStyle)
             let _ = probe.enabledStates.append(isEnabled)
             VStack(spacing: 0) {
                 Text("\(value)").frame(height: 34)
@@ -192,6 +195,17 @@ struct NativePanelHostingTests {
         update(1, height: 140)
         try await settle { probe.locales.last == "zh_CN" }
         #expect(probe.locales.last == "zh_CN", "同值内容仍须接收排版环境变化")
+        for style in [PanelStyle.vibrant, .balanced, .jetBrains] {
+            environment.panelStyle = style
+            update(1, height: 140)
+            try await settle {
+                probe.styles.last == style && motion.nativeLayer.snapshot?.environment.panelStyle == style
+            }
+            #expect(surface.contentHost(for: "cpu") === node)
+            #expect(node.cornerRadius == style.rowRadius)
+            #expect(node.backdrop?.layer?.cornerRadius == style.rowRadius)
+            #expect(motion.nativeLayer.snapshot?.sections["cpu"]?.detailHeight == 140)
+        }
         environment.isEnabled = false
         update(1, height: 140)
         try await settle { probe.enabledStates.last == false }

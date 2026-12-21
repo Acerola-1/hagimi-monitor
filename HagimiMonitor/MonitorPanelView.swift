@@ -106,7 +106,7 @@ struct MonitorPanelView: View {
     var body: some View {
         let _ = PanelLayoutCounters.shared.measure("panel-body")
         let _ = displaySectionMotionTicket
-        let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: colorScheme))
+        let theme = MonitorPanelTheme(palette: MonitorPalette(colorScheme: colorScheme, style: store.settings.panelStyle))
 
         CompatibleGlassContainer(spacing: 8, isLiquidGlassEnabled: false) {
 
@@ -205,6 +205,7 @@ struct MonitorPanelView: View {
         .environmentObject(panelExpansion)
         .environment(\.panelReorderController, contentScope == .systemMonitor ? panelReorder : nil)
         .environment(\.panelReorderSettings, store.settings)
+        .environment(\.panelStyle, store.settings.panelStyle)
         .background(NativePanelEscapeHandler(action: handleExitCommand))
         .onExitCommand(perform: handleExitCommand)
         .onDisappear { panelReorder.cancel() }
@@ -945,7 +946,7 @@ private struct MetricGlassRow: View, Equatable {
     static func == (lhs: MetricGlassRow, rhs: MetricGlassRow) -> Bool {
         guard lhs.isExpanded == rhs.isExpanded else { return false }
         guard lhs.module == rhs.module
-            && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme
+            && lhs.theme.palette == rhs.theme.palette
             && lhs.detail == rhs.detail
             && lhs.pressureChartTint == rhs.pressureChartTint
             && lhs.memoryPressureMode == rhs.memoryPressureMode
@@ -1098,9 +1099,9 @@ private struct MetricGlassRow: View, Equatable {
             }
         }
         .panelCardBrighten()
-        .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
+        .compatibleGlassEffect(cornerRadius: theme.palette.style.rowRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.palette.cardFill
+            theme.palette.rowGlassFill(for: module.kind)
         }
     }
 
@@ -1922,13 +1923,14 @@ struct MetricDetailGrid: View {
 
 /// Wi-Fi 信号格跟随面板的明暗外观，未点亮部分使用中性轨道色。
 struct WifiSignalBars: View {
+    @Environment(\.panelStyle) private var panelStyle
     let level: Int
     @Environment(\.colorScheme) private var colorScheme
 
     private static let heights: [CGFloat] = [4, 6, 8, 11]
 
     var body: some View {
-        let palette = MonitorPalette(colorScheme: colorScheme)
+        let palette = MonitorPalette(colorScheme: colorScheme, style: panelStyle)
         HStack(alignment: .bottom, spacing: 1.5) {
             ForEach(0..<4, id: \.self) { index in
                 RoundedRectangle(cornerRadius: 1)
@@ -2145,7 +2147,7 @@ struct NetworkGlassRow: View, Equatable {
     static func == (lhs: NetworkGlassRow, rhs: NetworkGlassRow) -> Bool {
         guard lhs.isExpanded == rhs.isExpanded else { return false }
         guard lhs.module == rhs.module
-            && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme else { return false }
+            && lhs.theme.palette == rhs.theme.palette else { return false }
         if !lhs.isExpanded {
             return true
         }
@@ -2242,9 +2244,9 @@ struct NetworkGlassRow: View, Equatable {
             }
         }
         .panelCardBrighten()
-        .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
+        .compatibleGlassEffect(cornerRadius: theme.palette.style.rowRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.palette.cardFill
+            theme.palette.rowGlassFill(for: module.kind)
         }
     }
 
@@ -2285,7 +2287,7 @@ struct BatteryGlassRow: View, Equatable {
     static func == (lhs: BatteryGlassRow, rhs: BatteryGlassRow) -> Bool {
         guard lhs.isExpanded == rhs.isExpanded else { return false }
         guard lhs.module == rhs.module
-            && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme else { return false }
+            && lhs.theme.palette == rhs.theme.palette else { return false }
         if !lhs.isExpanded {
             return true
         }
@@ -2459,9 +2461,9 @@ struct BatteryGlassRow: View, Equatable {
             }
         }
         .panelCardBrighten()
-        .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
+        .compatibleGlassEffect(cornerRadius: theme.palette.style.rowRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.palette.cardFill
+            theme.palette.rowGlassFill(for: module.kind)
         }
         .panelBenchmarkCommands { command in
             guard case .batteryPage(let raw) = command, let page = BatteryPageTab(rawValue: raw) else { return }
@@ -2754,6 +2756,7 @@ private func parseLegacyExternalVolumes(_ context: String) -> [StorageVolumeInfo
 
 /// 行卡白罩挂在 background,落在玻璃底与卡片内容之间——只提亮玻璃、不洗文字。
 private struct PanelCardBrightenModifier: ViewModifier {
+    @Environment(\.panelStyle) private var panelStyle
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.nativePanelOwnsCardBackdrop) private var ownsBackdrop
 
@@ -2762,8 +2765,8 @@ private struct PanelCardBrightenModifier: ViewModifier {
             content
         } else {
             content.background {
-                RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(MonitorPalette(colorScheme: colorScheme).cardBrightenOpacity))
+                RoundedRectangle(cornerRadius: panelStyle.rowRadius, style: .continuous)
+                    .fill(Color.white.opacity(MonitorPalette(colorScheme: colorScheme, style: panelStyle).cardBrightenOpacity))
                     .allowsHitTesting(false)
             }
         }
@@ -2771,7 +2774,7 @@ private struct PanelCardBrightenModifier: ViewModifier {
 }
 
 private extension Font {
-    static let panelMainReading = Font.system(size: 13, weight: .bold).monospacedDigit()
+    static let panelMainReading = Font.system(size: 13, weight: .semibold).monospacedDigit()
 }
 
 extension View {
@@ -2794,7 +2797,8 @@ extension Text {
     }
 
     func monitorPanelMetricLabelFont() -> some View {
-        self.font(.system(size: 12.5, weight: .semibold))
+        self.font(.callout.weight(.medium))
+            .kerning(0.15)
     }
 
     func monitorPanelCaptionFont(_ style: Font.TextStyle = .subheadline, weight: Font.Weight = .medium) -> some View {
@@ -3544,7 +3548,7 @@ private struct BluetoothGlassRow: View, Equatable {
 
     static func == (lhs: BluetoothGlassRow, rhs: BluetoothGlassRow) -> Bool {
         lhs.module == rhs.module
-            && lhs.theme.palette.colorScheme == rhs.theme.palette.colorScheme
+            && lhs.theme.palette == rhs.theme.palette
             && lhs.isExpanded == rhs.isExpanded
     }
 
@@ -3679,9 +3683,9 @@ private struct BluetoothGlassRow: View, Equatable {
             }
         }
         .panelCardBrighten()
-        .compatibleGlassEffect(cornerRadius: MonitorConstants.rowCornerRadius,
+        .compatibleGlassEffect(cornerRadius: theme.palette.style.rowRadius,
                                borderColor: theme.cardBorderColor) {
-            theme.palette.cardFill
+            theme.palette.rowGlassFill(for: module.kind)
         }
     }
 }

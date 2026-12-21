@@ -750,7 +750,7 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
         // 让面板仍关闭的冷启动直接使用最终状态。
         syncIdleProbeGating()
         advance(kinds: MonitorKind.samplerBackedCases)
-        refreshSchedule.markRefreshed(MonitorKind.samplerBackedCases, at: Date())
+        refreshSchedule.markInitialSample(at: Date())
         settings.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -1755,7 +1755,12 @@ final class MonitorRefreshSchedule {
         return dueKinds
     }
 
-    func markRefreshed(_ kinds: some Sequence<MonitorKind>, at date: Date) {
+    func markInitialSample(at date: Date) {
+        // 首轮只取得磁盘累计字节，下一次计时器触发时补采一次，之后沿用常规周期。
+        markRefreshed(MonitorKind.samplerBackedCases.filter { $0 != .storage }, at: date)
+    }
+
+    private func markRefreshed(_ kinds: some Sequence<MonitorKind>, at date: Date) {
         for kind in kinds {
             lastRefreshDates[kind] = date
         }

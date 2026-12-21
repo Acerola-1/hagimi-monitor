@@ -9,21 +9,7 @@ nonisolated enum StorageHeaderReadings {
         return bytesPerSecond(rate)
     }
 
-    static func hasRates(_ module: MonitorModule) -> Bool {
-        !module.isPlaceholder && ["disk-read-rate", "disk-write-rate"].contains { key in
-            module.metrics.contains { $0.name == key && ($0.numericValue.map { $0.isFinite && $0 >= 0 } ?? false) }
-        }
-    }
-
-    static func freeSpace(_ module: MonitorModule) -> String {
-        guard !module.isPlaceholder else { return "—" }
-        return module.metrics.first { $0.name == "free" }?.value ?? "—"
-    }
-
     static func accessibilityValue(_ module: MonitorModule, summary: String) -> String {
-        guard hasRates(module) else {
-            return "\(summary), \(String(localized: "panel.storage.available")) \(freeSpace(module))"
-        }
         return "\(summary), \(String(localized: "panel.storage.read")) \(rate(module, key: "disk-read-rate")), \(String(localized: "panel.storage.write")) \(rate(module, key: "disk-write-rate"))"
     }
 }
@@ -41,17 +27,11 @@ struct StorageHeaderPills: View {
     }
 
     var body: some View {
-        let paired = StorageHeaderReadings.hasRates(module)
-        PairedHeaderReadings(theme: theme, divided: paired) {
-            if paired {
-                MetricLabelPill(title: String(localized: "panel.storage.read"),
-                                value: StorageHeaderReadings.rate(module, key: "disk-read-rate"), theme: theme)
-                MetricLabelPill(title: String(localized: "panel.storage.write"),
-                                value: StorageHeaderReadings.rate(module, key: "disk-write-rate"), theme: theme)
-            } else {
-                MetricLabelPill(title: String(localized: "panel.storage.available"),
-                                value: StorageHeaderReadings.freeSpace(module), theme: theme)
-            }
+        PairedHeaderReadings(theme: theme) {
+            MetricLabelPill(title: String(localized: "panel.storage.read"),
+                            value: StorageHeaderReadings.rate(module, key: "disk-read-rate"), theme: theme)
+            MetricLabelPill(title: String(localized: "panel.storage.write"),
+                            value: StorageHeaderReadings.rate(module, key: "disk-write-rate"), theme: theme)
         }
     }
 }

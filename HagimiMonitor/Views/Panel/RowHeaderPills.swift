@@ -5,8 +5,8 @@ enum RowHeaderPillMetrics {
     static let width: CGFloat = 70
     /// 维持原有读数槽尺寸，确保不同模块的两列数值对齐。
     static let height: CGFloat = 30
-    static let labelFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
-    static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+    static let labelFont = NSFont.systemFont(ofSize: 10, weight: .regular)
+    static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
     static let horizontalPadding: CGFloat = 5
     static let valueWidth = width - 2 * horizontalPadding
     static let verticalPadding = (MonitorConstants.panelRowHeaderHeight - height) / 2

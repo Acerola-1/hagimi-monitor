@@ -366,13 +366,14 @@ struct PanelFooterButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let inset = PanelChromeStyle.monitor.horizontalInset
-        let highlight = RoundedRectangle(cornerRadius: MonitorConstants.rowCornerRadius, style: .continuous)
+        let style = theme.palette.style
+        let highlight = RoundedRectangle(cornerRadius: style.rowRadius, style: .continuous)
         configuration.label
-            .foregroundStyle(hovering ? theme.primaryText : theme.secondaryText)
+            .foregroundStyle(hovering && !style.isClassic ? theme.primaryText : theme.secondaryText)
             .frame(maxWidth: .infinity, minHeight: MonitorConstants.panelRowHeaderHeight)
             .background {
                 highlight.fill(configuration.isPressed ? theme.captionText.opacity(0.18)
-                               : hovering ? theme.captionText.opacity(0.075) : Color.clear)
+                               : hovering ? theme.captionText.opacity(style.isClassic ? 0.09 : 0.075) : Color.clear)
                     .overlay {
                         highlight.strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
                             .opacity(isPresented ? 1 : 0)
@@ -389,11 +390,11 @@ struct PanelFooterButtonStyle: ButtonStyle {
                             .animation(.easeInOut(duration: 0.18), value: showsActivityDot)
                             .accessibilityHidden(true)
                     }
-                    .frame(maxWidth: 110)
-                    .padding(.vertical, inset - PanelGeometrySolver.footerVerticalInset)
+                    .frame(maxWidth: style.isClassic ? .infinity : 110)
+                    .padding(.vertical, style.isClassic ? 0 : inset - PanelGeometrySolver.footerVerticalInset)
                     .allowsHitTesting(false)
             }
-            .contentShape(HoverShape.control)
+            .contentShape(style.isClassic ? highlight : HoverShape.control)
             .onHover { hovering = $0 }
     }
 }

@@ -319,7 +319,7 @@ struct PanelReorderGhost: View {
     let theme: MonitorPanelTheme
 
     private var cornerRadius: CGFloat {
-        session.scope == .modules ? MonitorConstants.rowCornerRadius : 7
+        session.scope == .modules ? theme.palette.style.rowRadius : 7
     }
 
     private var isDark: Bool {
@@ -348,7 +348,7 @@ struct PanelReorderGhost: View {
             }
             .background {
                 if session.preview == nil {
-                    theme.palette.cardFill
+                    theme.palette.rowGlassFill(for: MonitorKind(rawValue: session.id))
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

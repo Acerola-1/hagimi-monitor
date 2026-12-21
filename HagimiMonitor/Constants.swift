@@ -41,6 +41,10 @@ nonisolated enum MonitorConstants {
     static let panelChartInset: CGFloat = 2
     static let rowCornerRadius = 10.0
     static let panelCornerRadius = 16.0
+    static let classicCornerRadius = 14.0
+    static let rowTintPlateau = 46.0
+    static let rowTintFadeEnd = 128.0
+    static let rowTintFaintOpacity = 0.02
 
     // MARK: - Panel Expansion
     // SwiftUI 弹簧参数:内容高度 / chevron / 滚动揭示等所有展开相关动画。

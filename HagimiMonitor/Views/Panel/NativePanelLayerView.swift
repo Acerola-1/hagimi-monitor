@@ -102,6 +102,7 @@ private struct NativePanelEnvironmentBridge: ViewModifier {
         let base = content
             .environment(\.locale, values.locale)
             .environment(\.colorScheme, values.colorScheme)
+            .environment(\.panelStyle, values.panelStyle)
             .environment(\.dynamicTypeSize, values.dynamicTypeSize)
             .environment(\.displayScale, values.displayScale)
             .environment(\.font, values.font)
@@ -190,7 +191,7 @@ final class NativePanelContentHost: NativePanelFlippedView {
         return height
     }
 
-    func updateBackdrop(palette: MonitorPalette, enabled: Bool) {
+    func updateBackdrop(id: String, palette: MonitorPalette, enabled: Bool) {
         guard enabled else {
             backdrop?.removeFromSuperview()
             backdrop = nil
@@ -202,7 +203,7 @@ final class NativePanelContentHost: NativePanelFlippedView {
             addSubview(view, positioned: .below, relativeTo: hosting)
             view.frame = bounds
         }
-        view.update(palette: palette)
+        view.update(kind: MonitorKind(rawValue: id), palette: palette)
     }
     func contour(_ rect: CGRect) -> CGPath {
         CGPath(roundedRect: CGRect(origin: .zero, size: CGSize(width: rect.width, height: max(0, rect.height))),
@@ -267,12 +268,12 @@ private class NativePanelNodeGroup: NativePanelFlippedView, NativePanelLayerRend
                 node.minimumAllocatedHeight = max(0, cap.isFinite ? cap
                     : motion.submissionAdapter?.currentScreen()?.visibleFrame.height ?? 0)
             }
-            node.cornerRadius = isTopLevel && id != "__footer__" ? MonitorConstants.rowCornerRadius : 0
+            node.cornerRadius = isTopLevel && id != "__footer__" ? environment.panelStyle.rowRadius : 0
             var env = environment
             // 子宿主继承扣除本层内衬后的宽度，避免控件更新与 sizeThatFits 往返改宽。
             env.nativePanelContentWidth = max(1, width - group.leading - group.trailing)
             env.nativePanelOwnsCardBackdrop = isTopLevel && id != "__footer__"
-            node.updateBackdrop(palette: MonitorPalette(colorScheme: environment.colorScheme),
+            node.updateBackdrop(id: id, palette: MonitorPalette(colorScheme: env.colorScheme, style: env.panelStyle),
                                 enabled: env.nativePanelOwnsCardBackdrop)
             let version = index < versions.count ? versions[index] : nil
             let hostEnvironment = NativePanelHostEnvironment(env)
@@ -470,6 +471,7 @@ struct NativePanelContentVersion: Equatable {
 fileprivate struct NativePanelHostEnvironment: Equatable {
     let locale: Locale
     let scheme: ColorScheme
+    let panelStyle: PanelStyle
     let typeSize: DynamicTypeSize
     let scale: CGFloat
     let font: Font?
@@ -483,6 +485,7 @@ fileprivate struct NativePanelHostEnvironment: Equatable {
 
     init(_ values: EnvironmentValues) {
         locale = values.locale; scheme = values.colorScheme
+        panelStyle = values.panelStyle
         typeSize = values.dynamicTypeSize; scale = values.displayScale; font = values.font
         cap = values.panelMaxContentHeight; width = values.nativePanelContentWidth
         ownsBackdrop = values.nativePanelOwnsCardBackdrop
@@ -712,6 +715,8 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
     let tint = CALayer()
     let maskShape = CAShapeLayer()
     let contourShadow = CALayer()
+    private let outline = CAShapeLayer()
+    private var panelStyle: PanelStyle = .jetBrains
     let viewportMask = CAGradientLayer()
     fileprivate let scroll = NativePanelScrollView()
     fileprivate let clip = NativePanelClipView()
@@ -761,6 +766,9 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         footer.wantsLayer = true
         footer.layer?.anchorPoint = .zero
         surface.addSubview(footer)
+        layer?.addSublayer(outline)
+        outline.fillColor = NSColor.clear.cgColor
+        outline.lineWidth = 0.5
         contourShadow.shadowColor = NSColor.black.cgColor; contourShadow.shadowRadius = 8; contourShadow.shadowOffset = CGSize(width: 0, height: -2)
         registration = motion.nativeLayer.register(self)
     }
@@ -810,8 +818,19 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         let appearanceName: NSAppearance.Name = dark ? .darkAqua : .aqua
         if effect.appearance?.name != appearanceName { effect.appearance = NSAppearance(named: appearanceName) }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        tint.opacity = environment.accessibilityReduceTransparency ? 1 : (dark ? 0.68 : 0.82)
-        tint.contents = dark ? PanelWash.night : PanelWash.day
+        panelStyle = environment.panelStyle
+        outline.isHidden = !panelStyle.isClassic
+        if panelStyle.isClassic {
+            tint.contents = nil
+            tint.opacity = 1
+            tint.backgroundColor = (dark ? NSColor.black.withAlphaComponent(0.35) : NSColor.white.withAlphaComponent(0.45)).cgColor
+            outline.frame = surface.frame
+            outline.strokeColor = (dark ? NSColor.white.withAlphaComponent(0.28) : NSColor.black.withAlphaComponent(0.25)).cgColor
+        } else {
+            tint.backgroundColor = nil
+            tint.opacity = environment.accessibilityReduceTransparency ? 1 : (dark ? 0.68 : 0.82)
+            tint.contents = dark ? PanelWash.night : PanelWash.day
+        }
         contourShadow.shadowOpacity = dark ? 0.4 : 0.22
         contourShadow.frame = surface.frame
         CATransaction.commit()
@@ -838,7 +857,7 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         let availableHeight = cap - (bodyTop + footerGap + footer.frame.height + chromeStyle.bottomInset)
         scroll.frame = CGRect(x: contentInset, y: bodyTop, width: contentWidth, height: max(1, availableHeight))
         let token = GeometryEnvironmentToken(width: width, localeIdentifier: environment.locale.identifier,
-            dynamicTypeSize: String(describing: environment.dynamicTypeSize), backingScale: environment.displayScale, structureSignature: "")
+            dynamicTypeSize: String(describing: environment.dynamicTypeSize), backingScale: environment.displayScale, structureSignature: "", panelStyle: panelStyle)
         motion.nativeLayer.configure(ids: ids, cap: cap, environment: token, chromeStyle: chromeStyle)
         if let plan = motion.nativeLayer.plan {
             applyNativePlan(plan)
@@ -855,7 +874,7 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
     }
     func contour(height: CGFloat) -> CGPath {
         CGPath(roundedRect: CGRect(x: 0, y: 0, width: surface.bounds.width, height: max(1, height)),
-            cornerWidth: MonitorConstants.panelCornerRadius, cornerHeight: MonitorConstants.panelCornerRadius, transform: nil)
+            cornerWidth: panelStyle.panelRadius, cornerHeight: panelStyle.panelRadius, transform: nil)
     }
     func applyNativePlan(_ plan: NativePanelAnimationPlan) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -871,6 +890,7 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         }, plan: plan)
         let paths = plan.samples.map { contour(height: $0.frame.windowContentSize.height) }
         nativeAnimate(maskShape, key: "path", values: paths, plan: plan)
+        if panelStyle.isClassic { nativeAnimate(outline, key: "path", values: paths, plan: plan) }
         nativeAnimate(contourShadow, key: "shadowPath", values: paths, plan: plan)
         viewportMask.bounds = CGRect(x: 0, y: 0, width: scroll.bounds.width, height: 1)
         viewportMask.anchorPoint = .zero; viewportMask.position = .zero
@@ -920,6 +940,7 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if let layer = footer.layer { nativeFreeze(layer, keys: ["position.y"]) }
         nativeFreeze(maskShape, keys: ["path"])
+        nativeFreeze(outline, keys: ["path"])
         nativeFreeze(tint, keys: ["bounds.size.height"])
         nativeFreeze(contourShadow, keys: ["shadowPath"])
         nativeFreeze(viewportMask, keys: ["bounds.size.height", "colors", "locations"])
@@ -1015,7 +1036,7 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
     private func containsPointer(at time: CFTimeInterval) -> Bool {
         guard let point = pointerInSurface, let sample = motion.nativeLayer.sample(at: time) else { return false }
         return NativePanelInputGeometry.contains(point, width: surface.bounds.width,
-            height: sample.frame.windowContentSize.height)
+            height: sample.frame.windowContentSize.height, radius: panelStyle.panelRadius)
     }
     private func updateBoundary() {
         guard let window, window.isVisible else { return }
@@ -1040,7 +1061,7 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         let inside = containsPointer(at: now)
         guard let crossing = plan.samples.first(where: {
             $0.frame.sampleTime > now && NativePanelInputGeometry.contains(point,
-                width: surface.bounds.width, height: $0.frame.windowContentSize.height) != inside
+                width: surface.bounds.width, height: $0.frame.windowContentSize.height, radius: panelStyle.panelRadius) != inside
         }) else { return }
         let item = DispatchWorkItem { [weak self] in self?.updateBoundary(); self?.scheduleBoundaryCrossing() }
         boundaryWork = item
