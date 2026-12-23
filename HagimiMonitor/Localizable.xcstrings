@@ -10444,6 +10444,22 @@
         }
       }
     },
+    "settings.panelStyle.aura": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aura"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浮光"
+          }
+        }
+      }
+    },
     "settings.panelStyle.balanced": {
       "localizations": {
         "en": {

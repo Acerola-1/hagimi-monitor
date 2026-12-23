@@ -76,11 +76,21 @@ struct ModuleRowPreview: View {
             palette.rowGlassFill(for: kind)
                 .clipShape(RoundedRectangle(cornerRadius: palette.style.rowRadius, style: .continuous))
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: palette.style.rowRadius, style: .continuous)
-                .strokeBorder(palette.cardBorderColor, lineWidth: 0.5)
-                .allowsHitTesting(false)
-        )
+        .overlay {
+            let shape = RoundedRectangle(cornerRadius: palette.style.rowRadius, style: .continuous)
+            if let borderColors = palette.cardBorderGradientColors(for: kind) {
+                shape
+                    .strokeBorder(
+                        LinearGradient(colors: borderColors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 0.5
+                    )
+                    .allowsHitTesting(false)
+            } else {
+                shape
+                    .strokeBorder(palette.cardBorderColor, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+        }
         .environment(\.panelStyle, palette.style)
     }
 

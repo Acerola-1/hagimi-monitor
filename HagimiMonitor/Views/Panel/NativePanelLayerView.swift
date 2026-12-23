@@ -206,8 +206,9 @@ final class NativePanelContentHost: NativePanelFlippedView {
         view.update(kind: MonitorKind(rawValue: id), palette: palette)
     }
     func contour(_ rect: CGRect) -> CGPath {
-        CGPath(roundedRect: CGRect(origin: .zero, size: CGSize(width: rect.width, height: max(0, rect.height))),
-            cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        let size = CGSize(width: max(0, rect.width), height: max(0, rect.height))
+        let radius = min(cornerRadius, min(size.width, size.height) / 2)
+        return Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: radius, style: .continuous).cgPath
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
@@ -269,6 +270,7 @@ private class NativePanelNodeGroup: NativePanelFlippedView, NativePanelLayerRend
                     : motion.submissionAdapter?.currentScreen()?.visibleFrame.height ?? 0)
             }
             node.cornerRadius = isTopLevel && id != "__footer__" ? environment.panelStyle.rowRadius : 0
+            node.maskShape.contentsScale = max(1, environment.displayScale)
             var env = environment
             // 子宿主继承扣除本层内衬后的宽度，避免控件更新与 sizeThatFits 往返改宽。
             env.nativePanelContentWidth = max(1, width - group.leading - group.trailing)
@@ -713,9 +715,12 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
     let effect = NSVisualEffectView()
     private let wash = NativePanelFlippedView()
     let tint = CALayer()
+    private let sheen = CAGradientLayer()
     let maskShape = CAShapeLayer()
     let contourShadow = CALayer()
     private let outline = CAShapeLayer()
+    private let outlineGradient = CAGradientLayer()
+    private let outlineGradientMask = CAShapeLayer()
     private var panelStyle: PanelStyle = .jetBrains
     let viewportMask = CAGradientLayer()
     fileprivate let scroll = NativePanelScrollView()
@@ -753,6 +758,12 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         wash.wantsLayer = true
         surface.addSubview(wash)
         wash.layer?.addSublayer(tint)
+        sheen.anchorPoint = .zero
+        sheen.position = .zero
+        sheen.startPoint = CGPoint(x: 0, y: 0)
+        sheen.endPoint = CGPoint(x: 1, y: 1)
+        sheen.isHidden = true
+        wash.layer?.addSublayer(sheen)
         header.sizingOptions = [.intrinsicContentSize]
         surface.addSubview(header)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = false; scroll.hasHorizontalScroller = false
@@ -769,6 +780,15 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         layer?.addSublayer(outline)
         outline.fillColor = NSColor.clear.cgColor
         outline.lineWidth = 0.5
+        outlineGradient.anchorPoint = .zero
+        outlineGradient.startPoint = CGPoint(x: 0.5, y: 0)
+        outlineGradient.endPoint = CGPoint(x: 0.5, y: 1)
+        outlineGradientMask.fillColor = NSColor.clear.cgColor
+        outlineGradientMask.strokeColor = NSColor.white.cgColor
+        outlineGradientMask.lineWidth = 0.7
+        outlineGradient.mask = outlineGradientMask
+        outlineGradient.isHidden = true
+        layer?.addSublayer(outlineGradient)
         contourShadow.shadowColor = NSColor.black.cgColor; contourShadow.shadowRadius = 8; contourShadow.shadowOffset = CGSize(width: 0, height: -2)
         registration = motion.nativeLayer.register(self)
     }
@@ -813,14 +833,25 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
             tint.anchorPoint = .zero
             tint.position = .zero
             tint.bounds = CGRect(x: 0, y: 0, width: width, height: 420)
+            sheen.bounds = tint.bounds
         }
         let dark = environment.colorScheme == .dark
+        let scale = max(1, environment.displayScale)
         let appearanceName: NSAppearance.Name = dark ? .darkAqua : .aqua
         if effect.appearance?.name != appearanceName { effect.appearance = NSAppearance(named: appearanceName) }
         CATransaction.begin(); CATransaction.setDisableActions(true)
+        maskShape.contentsScale = scale
+        outline.contentsScale = scale
+        outlineGradient.contentsScale = scale
+        outlineGradientMask.contentsScale = scale
+        sheen.contentsScale = scale
         panelStyle = environment.panelStyle
         let palette = MonitorPalette(colorScheme: environment.colorScheme, style: panelStyle)
-        outline.isHidden = !panelStyle.usesMaterialCard
+        outline.isHidden = !panelStyle.usesMaterialCard || panelStyle.isAura
+        outlineGradient.isHidden = !panelStyle.isAura
+        sheen.isHidden = !panelStyle.isAura
+        tint.contentsGravity = panelStyle.isAura ? .resizeAspectFill : .resize
+        tint.masksToBounds = panelStyle.isAura
         if panelStyle.isEnamel {
             tint.contents = nil
             tint.opacity = 1
@@ -828,6 +859,19 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
             outline.frame = surface.frame
             outline.lineWidth = palette.windowOutlineWidth
             outline.strokeColor = NSColor(palette.windowOutlineColor).cgColor
+        } else if panelStyle.isAura {
+            tint.backgroundColor = nil
+            tint.opacity = Float(palette.auraWashOpacity(reduceTransparency: environment.accessibilityReduceTransparency))
+            tint.contents = dark ? PanelWash.night : PanelWash.day
+            sheen.bounds = tint.bounds
+            sheen.colors = palette.auraSheenColors.map { NSColor($0).cgColor }
+            let currentHeight = motion.nativeLayer.sample(at: CACurrentMediaTime())?.frame.windowContentSize.height
+                ?? max(1, outlineGradient.bounds.height)
+            outlineGradient.position = surface.frame.origin
+            outlineGradient.bounds = CGRect(x: 0, y: 0, width: width, height: max(1, currentHeight))
+            outlineGradient.colors = palette.auraOutlineColors.map { NSColor($0).cgColor }
+            outlineGradientMask.frame = CGRect(x: 0, y: 0, width: width, height: cap)
+            outlineGradientMask.lineWidth = palette.windowOutlineWidth
         } else if panelStyle.isClassic {
             tint.contents = nil
             tint.opacity = 1
@@ -870,20 +914,37 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         motion.nativeLayer.configure(ids: ids, cap: cap, environment: token, chromeStyle: chromeStyle)
         if let plan = motion.nativeLayer.plan {
             applyNativePlan(plan)
-        } else if let sample = motion.nativeLayer.sample(at: CACurrentMediaTime())?.frame,
-                  let footerRect = sample.cardFrames["__footer__"] {
-            // 上面量高时把 footer 临时放在 header 下沿;真正的槽位由动画计划提交。
-            // 运动暂停(淡出/隐藏)期间不再产生计划,若此时 store 仍有发布送来刷新,
-            // footer 会停在测量位置、文字浮在首张卡片上。这里按冻结的几何放回槽位。
-            footer.frame.origin = CGPoint(
-                x: contentInset,
-                y: header.frame.maxY + chromeStyle.headerSpacing + footerRect.minY)
+        } else if let sample = motion.nativeLayer.sample(at: CACurrentMediaTime())?.frame {
+            let frozenHeight = max(1, sample.windowContentSize.height)
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            if !outline.isHidden {
+                outline.path = contour(height: frozenHeight, inset: outline.lineWidth / 2)
+            }
+            if !outlineGradient.isHidden {
+                outlineGradient.bounds.size.height = frozenHeight
+                outlineGradientMask.path = contour(height: frozenHeight, inset: outlineGradientMask.lineWidth / 2)
+            }
+            CATransaction.commit()
+            if let footerRect = sample.cardFrames["__footer__"] {
+                // 上面量高时把 footer 临时放在 header 下沿;真正的槽位由动画计划提交。
+                // 运动暂停(淡出/隐藏)期间不再产生计划,若此时 store 仍有发布送来刷新,
+                // footer 会停在测量位置、文字浮在首张卡片上。这里按冻结的几何放回槽位。
+                footer.frame.origin = CGPoint(
+                    x: contentInset,
+                    y: header.frame.maxY + chromeStyle.headerSpacing + footerRect.minY)
+            }
         }
         installMonitors()
     }
-    func contour(height: CGFloat) -> CGPath {
-        CGPath(roundedRect: CGRect(x: 0, y: 0, width: surface.bounds.width, height: max(1, height)),
-            cornerWidth: panelStyle.panelRadius, cornerHeight: panelStyle.panelRadius, transform: nil)
+    func contour(height: CGFloat, inset: CGFloat = 0) -> CGPath {
+        let rect = CGRect(
+            x: inset,
+            y: inset,
+            width: max(0, surface.bounds.width - inset * 2),
+            height: max(1, height - inset * 2)
+        )
+        let radius = min(max(0, panelStyle.panelRadius - inset), min(rect.width, rect.height) / 2)
+        return Path(roundedRect: rect, cornerRadius: radius, style: .continuous).cgPath
     }
     func applyNativePlan(_ plan: NativePanelAnimationPlan) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -894,12 +955,21 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         nativeAnimate(footer.layer!, key: "position.y", values: plan.samples.map {
             bodyTop + ($0.frame.cardFrames["__footer__"]?.minY ?? 0)
         }, plan: plan)
-        nativeAnimate(tint, key: "bounds.size.height", values: plan.samples.map {
-            max(410, $0.frame.windowContentSize.height)
-        }, plan: plan)
-        let paths = plan.samples.map { contour(height: $0.frame.windowContentSize.height) }
+        let heights = plan.samples.map { max(1, $0.frame.windowContentSize.height) }
+        let washHeights = heights.map { max(410, $0) }
+        nativeAnimate(tint, key: "bounds.size.height", values: washHeights, plan: plan)
+        if !sheen.isHidden { nativeAnimate(sheen, key: "bounds.size.height", values: washHeights, plan: plan) }
+        let paths = heights.map { contour(height: $0) }
         nativeAnimate(maskShape, key: "path", values: paths, plan: plan)
-        if !outline.isHidden { nativeAnimate(outline, key: "path", values: paths, plan: plan) }
+        if !outline.isHidden {
+            let insetPaths = heights.map { contour(height: $0, inset: outline.lineWidth / 2) }
+            nativeAnimate(outline, key: "path", values: insetPaths, plan: plan)
+        }
+        if !outlineGradient.isHidden {
+            let insetPaths = heights.map { contour(height: $0, inset: outlineGradientMask.lineWidth / 2) }
+            nativeAnimate(outlineGradient, key: "bounds.size.height", values: heights, plan: plan)
+            nativeAnimate(outlineGradientMask, key: "path", values: insetPaths, plan: plan)
+        }
         nativeAnimate(contourShadow, key: "shadowPath", values: paths, plan: plan)
         viewportMask.bounds = CGRect(x: 0, y: 0, width: scroll.bounds.width, height: 1)
         viewportMask.anchorPoint = .zero; viewportMask.position = .zero
@@ -950,7 +1020,10 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         if let layer = footer.layer { nativeFreeze(layer, keys: ["position.y"]) }
         nativeFreeze(maskShape, keys: ["path"])
         nativeFreeze(outline, keys: ["path"])
+        nativeFreeze(outlineGradient, keys: ["bounds.size.height"])
+        nativeFreeze(outlineGradientMask, keys: ["path"])
         nativeFreeze(tint, keys: ["bounds.size.height"])
+        nativeFreeze(sheen, keys: ["bounds.size.height"])
         nativeFreeze(contourShadow, keys: ["shadowPath"])
         nativeFreeze(viewportMask, keys: ["bounds.size.height", "colors", "locations"])
         if let layer = clip.layer { nativeFreeze(layer, keys: ["bounds.origin.y"]) }
