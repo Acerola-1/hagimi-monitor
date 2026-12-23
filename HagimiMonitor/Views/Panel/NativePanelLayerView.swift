@@ -819,13 +819,22 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         if effect.appearance?.name != appearanceName { effect.appearance = NSAppearance(named: appearanceName) }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         panelStyle = environment.panelStyle
-        outline.isHidden = !panelStyle.isClassic
-        if panelStyle.isClassic {
+        let palette = MonitorPalette(colorScheme: environment.colorScheme, style: panelStyle)
+        outline.isHidden = !panelStyle.usesMaterialCard
+        if panelStyle.isEnamel {
+            tint.contents = nil
+            tint.opacity = 1
+            tint.backgroundColor = NSColor(palette.windowGlassFill(reduceTransparency: environment.accessibilityReduceTransparency)).cgColor
+            outline.frame = surface.frame
+            outline.lineWidth = palette.windowOutlineWidth
+            outline.strokeColor = NSColor(palette.windowOutlineColor).cgColor
+        } else if panelStyle.isClassic {
             tint.contents = nil
             tint.opacity = 1
             tint.backgroundColor = (dark ? NSColor.black.withAlphaComponent(0.35) : NSColor.white.withAlphaComponent(0.45)).cgColor
             outline.frame = surface.frame
-            outline.strokeColor = (dark ? NSColor.white.withAlphaComponent(0.28) : NSColor.black.withAlphaComponent(0.25)).cgColor
+            outline.lineWidth = palette.windowOutlineWidth
+            outline.strokeColor = NSColor(palette.windowOutlineColor).cgColor
         } else {
             tint.backgroundColor = nil
             tint.opacity = environment.accessibilityReduceTransparency ? 1 : (dark ? 0.68 : 0.82)
@@ -890,7 +899,7 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         }, plan: plan)
         let paths = plan.samples.map { contour(height: $0.frame.windowContentSize.height) }
         nativeAnimate(maskShape, key: "path", values: paths, plan: plan)
-        if panelStyle.isClassic { nativeAnimate(outline, key: "path", values: paths, plan: plan) }
+        if !outline.isHidden { nativeAnimate(outline, key: "path", values: paths, plan: plan) }
         nativeAnimate(contourShadow, key: "shadowPath", values: paths, plan: plan)
         viewportMask.bounds = CGRect(x: 0, y: 0, width: scroll.bounds.width, height: 1)
         viewportMask.anchorPoint = .zero; viewportMask.position = .zero

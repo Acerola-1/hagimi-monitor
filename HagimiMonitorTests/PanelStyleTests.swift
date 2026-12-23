@@ -13,8 +13,8 @@ struct PanelStyleTests {
         defaults.set("dark", forKey: "settings.themePreference")
         let settings = MonitorSettings(defaults: defaults)
         #expect(settings.panelStyle == .jetBrains)
-        #expect(PanelStyle.allCases == [.jetBrains, .vibrant, .balanced])
-        for style in [PanelStyle.vibrant, .balanced, .jetBrains] {
+        #expect(PanelStyle.allCases == [.jetBrains, .vibrant, .enamel, .balanced])
+        for style in [PanelStyle.vibrant, .enamel, .balanced, .jetBrains] {
             settings.panelStyle = style
             let restored = MonitorSettings(defaults: defaults)
             #expect(restored.panelStyle == style)
@@ -29,20 +29,31 @@ struct PanelStyleTests {
         for scheme in [ColorScheme.dark, .light] {
             let current = MonitorPalette(colorScheme: scheme)
             let vibrant = MonitorPalette(colorScheme: scheme, style: .vibrant)
+            let enamel = MonitorPalette(colorScheme: scheme, style: .enamel)
             let balanced = MonitorPalette(colorScheme: scheme, style: .balanced)
             #expect(current.style == .jetBrains)
             #expect(current.rowGlassSpec(for: .cpu).color == current.cardFill)
             #expect(balanced.rowGlassSpec(for: .cpu).isUniform)
             #expect(!vibrant.rowGlassSpec(for: .cpu).isUniform)
+            #expect(enamel.rowGlassSpec(for: .cpu).isUniform)
+            #expect(enamel.rowGlassSpec(for: .cpu).tintOverlay != nil)
+            #expect(enamel.cardBrightenOpacity == 0)
+            #expect(enamel.style.rowRadius == CGFloat(MonitorConstants.rowCornerRadius))
+            #expect(enamel.style.panelRadius == CGFloat(MonitorConstants.panelCornerRadius))
+            #expect(enamel.windowOutlineWidth == 0.7)
             #expect(vibrant.moduleTint(for: .cpu) != balanced.moduleTint(for: .cpu))
-            for palette in [current, vibrant, balanced, current] {
+            #expect(enamel.moduleTint(for: .cpu) != vibrant.moduleTint(for: .cpu))
+            #expect(enamel.moduleTint(for: .cpu) != balanced.moduleTint(for: .cpu))
+            #expect(enamel.moduleTint(for: .cpu) != current.moduleTint(for: .cpu))
+            for palette in [current, vibrant, enamel, balanced, current] {
                 view.update(kind: .cpu, palette: palette)
                 #expect(view.layer?.cornerRadius == palette.style.rowRadius)
-                #expect(view.subviews.count == (palette.style.isClassic ? 1 : 0))
-                if palette.style.isClassic {
+                #expect(view.subviews.count == (palette.style.usesMaterialCard ? 1 : 0))
+                if palette.style.usesMaterialCard {
                     let material = try #require(view.subviews.first as? NSVisualEffectView)
                     #expect(material.blendingMode == .withinWindow)
                     #expect(material.material == .menu)
+                    #expect(material.layer?.cornerRadius == palette.style.rowRadius)
                 }
             }
         }

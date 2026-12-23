@@ -195,7 +195,7 @@ struct NativePanelHostingTests {
         update(1, height: 140)
         try await settle { probe.locales.last == "zh_CN" }
         #expect(probe.locales.last == "zh_CN", "同值内容仍须接收排版环境变化")
-        for style in [PanelStyle.vibrant, .balanced, .jetBrains] {
+        for style in [PanelStyle.vibrant, .enamel, .balanced, .jetBrains] {
             environment.panelStyle = style
             update(1, height: 140)
             try await settle {

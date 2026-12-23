@@ -1,18 +1,22 @@
 import SwiftUI
 
 nonisolated enum PanelStyle: String, CaseIterable, Identifiable, Sendable {
-    case jetBrains, vibrant, balanced
+    case jetBrains, vibrant, enamel, balanced
 
     var id: String { rawValue }
     var title: String {
         switch self {
         case .jetBrains: String(localized: "settings.panelStyle.jetBrains")
         case .vibrant: String(localized: "settings.panelStyle.vibrant")
+        case .enamel: String(localized: "settings.panelStyle.enamel")
         case .balanced: String(localized: "settings.panelStyle.balanced")
         }
     }
 
-    var isClassic: Bool { self != .jetBrains }
+    var isClassic: Bool { self == .vibrant || self == .balanced }
+    var isEnamel: Bool { self == .enamel }
+    /// 除 JetBrains 外均在行卡内挂载窗口内毛玻璃。
+    var usesMaterialCard: Bool { self != .jetBrains }
     var rowRadius: CGFloat { isClassic ? MonitorConstants.classicCornerRadius : MonitorConstants.rowCornerRadius }
     var panelRadius: CGFloat { isClassic ? MonitorConstants.classicCornerRadius : MonitorConstants.panelCornerRadius }
 }
@@ -38,22 +42,26 @@ struct MonitorPalette: Equatable {
     }
 
     var primaryText: Color {
+        if style == .enamel { return isDark ? Color(hex: 0xF5F3EF) : Color(hex: 0x19171F) }
         if style.isClassic { return isDark ? Color.white.opacity(0.96) : Color(hex: 0x171D2A) }
         return isDark ? Color(hex: 0xEFEFF0) : Color(hex: 0x32394E)
     }
 
     /// 读数接近主文字，次要文字和标签逐级降低对比。
     var valueText: Color {
+        if style == .enamel { return isDark ? Color(hex: 0xF5F3EF) : Color(hex: 0x19171F) }
         if style.isClassic { return isDark ? Color.white.opacity(0.90) : Color(hex: 0x222938) }
         return isDark ? Color(hex: 0xF2F1F7) : Color(hex: 0x394155)
     }
 
     var secondaryText: Color {
+        if style == .enamel { return isDark ? Color(hex: 0xE3DEE3) : Color(hex: 0x393540) }
         if style.isClassic { return isDark ? Color.white.opacity(0.82) : Color(hex: 0x343C4A) }
         return isDark ? Color(hex: 0xE1DFEB) : Color(hex: 0x53586E)
     }
 
     var captionText: Color {
+        if style == .enamel { return isDark ? Color(hex: 0xBFB9C4) : Color(hex: 0x605969) }
         if style.isClassic { return isDark ? Color.white.opacity(0.78) : Color(hex: 0x4A5362) }
         return isDark ? Color(hex: 0xCBC8DA) : Color(hex: 0x666A7E)
     }
@@ -88,6 +96,8 @@ struct MonitorPalette: Equatable {
 
     var displayTint: Color {
         switch style {
+        case .enamel:
+            return Color(hex: isDark ? 0xE26EB2 : 0xAC327F)
         case .balanced:
             return Color(hex: isDark ? 0x7D92B5 : 0x526787)
         case .vibrant, .jetBrains:
@@ -98,12 +108,28 @@ struct MonitorPalette: Equatable {
 
     func moduleTint(for kind: MonitorKind) -> Color {
         switch style {
+        case .enamel:
+            enamelModuleTint(for: kind)
         case .balanced:
             balancedModuleTint(for: kind)
         case .vibrant:
             vibrantModuleTint(for: kind)
         case .jetBrains:
             jetBrainsModuleTint(for: kind)
+        }
+    }
+
+    /// 釉彩模块色相取自 Enamel 预览的 OKLCH 色轮（浅 L=0.525/C=0.176，深 L=0.695/C=0.163）。
+    private func enamelModuleTint(for kind: MonitorKind) -> Color {
+        switch kind {
+        case .cpu: Color(hex: isDark ? 0xEF734C : 0xB73800)
+        case .gpu: Color(hex: isDark ? 0xB081F0 : 0x7F49BD)
+        case .fan: Color(hex: isDark ? 0x00B1C5 : 0x007886)
+        case .memory: Color(hex: isDark ? 0x00B888 : 0x007E5C)
+        case .storage: Color(hex: isDark ? 0xD28D00 : 0x905F00)
+        case .network: Color(hex: isDark ? 0x2CA4FB : 0x006FB3)
+        case .battery: Color(hex: isDark ? 0x6BB343 : 0x3B7D00)
+        case .bluetooth: Color(hex: isDark ? 0x8192FF : 0x515ACD)
         }
     }
 
@@ -125,6 +151,13 @@ struct MonitorPalette: Equatable {
     static let criticalTintHex: UInt32 = 0xD94848
 
     func severityTint(for severity: MonitorSeverity) -> Color {
+        if style == .enamel {
+            switch severity {
+            case .calm: return Color(hex: isDark ? 0x46C398 : 0x00684B)
+            case .warning: return Color(hex: isDark ? 0xF2B94B : 0x8B4E05)
+            case .critical: return Color(hex: isDark ? 0xFF7781 : 0xB31538)
+            }
+        }
         if isDark {
             switch style {
             case .jetBrains:
@@ -147,6 +180,8 @@ struct MonitorPalette: Equatable {
                 case .warning: return Color(hex: 0xB8872E)
                 case .critical: return Color(hex: Self.criticalTintHex)
                 }
+            case .enamel:
+                return Color(hex: Self.criticalTintHex)
             }
         }
         switch severity {
@@ -183,13 +218,35 @@ struct MonitorPalette: Equatable {
     var coreSurface: Color {
         isDark ? Color(hex: 0xD6D2FF).opacity(0.078) : Color(hex: 0x565184).opacity(0.065)
     }
+
+    /// 釉彩核心组卡片带同色相斜向釉面微晕与细描边；其余主题维持中性内衬。
+    func coreClusterFill(for tint: Color) -> AnyShapeStyle {
+        if style == .enamel {
+            return AnyShapeStyle(LinearGradient(
+                colors: [tint.opacity(isDark ? 0.22 : 0.14), tint.opacity(isDark ? 0.10 : 0.055)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ))
+        }
+        return AnyShapeStyle(coreSurface)
+    }
+
+    func coreClusterBorder(for tint: Color) -> Color {
+        style == .enamel ? tint.opacity(0.22) : .clear
+    }
+
     var detailTrack: Color {
-        Color(hex: isDark ? 0x55516E : 0xC6C4D8)
+        if style == .enamel {
+            return isDark ? Color.white.opacity(0.22) : Color.black.opacity(0.14)
+        }
+        return Color(hex: isDark ? 0x55516E : 0xC6C4D8)
     }
     var performanceCoreTint: Color {
         switch style {
         case .jetBrains:
             Color(hex: isDark ? 0xBEACFF : 0x6C4BC4)
+        case .enamel:
+            Color(hex: isDark ? 0x548FEB : 0x375FB6)
         case .balanced:
             Color(hex: isDark ? 0xFF8F45 : 0xD25E28)
         case .vibrant:
@@ -200,12 +257,10 @@ struct MonitorPalette: Equatable {
     /// 三组核心同时出现时，平衡配色的性能核改用冷蓝，避免和超核的橙色叠在一起。
     var secondaryPerformanceCoreTint: Color {
         switch style {
-        case .jetBrains:
+        case .jetBrains, .enamel, .vibrant:
             performanceCoreTint
         case .balanced:
             Color(hex: isDark ? 0x5C96FF : 0x2E64D4)
-        case .vibrant:
-            performanceCoreTint
         }
     }
 
@@ -213,6 +268,8 @@ struct MonitorPalette: Equatable {
         switch style {
         case .jetBrains:
             Color(hex: isDark ? 0xFFBC82 : 0xB65416)
+        case .enamel:
+            enamelModuleTint(for: .cpu)
         case .balanced:
             Color(hex: isDark ? 0xFF8F45 : 0xD25E28)
         case .vibrant:
@@ -224,6 +281,8 @@ struct MonitorPalette: Equatable {
         switch style {
         case .jetBrains:
             Color(hex: isDark ? 0x80CBFF : 0x196AA9)
+        case .enamel:
+            Color(hex: isDark ? 0x10B499 : 0x007968)
         case .balanced:
             Color(hex: isDark ? 0x3DCC70 : 0x1A8A48)
         case .vibrant:
@@ -232,17 +291,22 @@ struct MonitorPalette: Equatable {
     }
 
     var cpuUserTint: Color {
+        if style == .enamel { return enamelModuleTint(for: .cpu) }
         if style == .jetBrains { return Color(hex: isDark ? 0xFFB174 : 0xCC5A17) }
         if isDark { return moduleTint(for: .cpu) }
         return Color(hex: style == .vibrant ? 0xED883D : 0xDE8249)
     }
 
     var cpuSystemTint: Color {
+        if style == .enamel { return Color(hex: isDark ? 0xDE659A : 0xAC3370) }
         if style.isClassic { return Color(hex: isDark ? 0xF58FAB : 0xD86482) }
         return Color(hex: isDark ? 0xB8A8FF : 0x6F52C7)
     }
 
-    var cpuIdleTint: Color { Color(hex: isDark ? 0x585472 : 0xBEBBD0) }
+    var cpuIdleTint: Color {
+        if style == .enamel { return captionText.opacity(0.29) }
+        return Color(hex: isDark ? 0x585472 : 0xBEBBD0)
+    }
 
     /// 分页选中态单独搭配文字和底色，不受下层渐变影响。
     var powerTabFill: Color { Color(hex: isDark ? 0x84CEAF : 0x23795F) }
@@ -254,9 +318,27 @@ struct MonitorPalette: Equatable {
         isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.48)
     }
 
-    /// 原生行卡与 SwiftUI 预览共用中性底色。
+    /// 原生行卡与 SwiftUI 预览共用行底色。
     var cardFill: Color {
-        isDark ? Color.black.opacity(0.27) : Color.white.opacity(0.625)
+        if style == .enamel {
+            return (isDark ? Color(hex: 0x24232A) : Color(hex: 0xFFFDFA)).opacity(0.85)
+        }
+        return isDark ? Color.black.opacity(0.27) : Color.white.opacity(0.625)
+    }
+
+    /// 面板外层玻璃着色与描边参数（集中给 NativePanelSurface 消费）。
+    func windowGlassFill(reduceTransparency: Bool) -> Color {
+        let base = isDark ? Color(hex: 0x121116) : Color(hex: 0xEAE6DF)
+        return base.opacity(reduceTransparency ? 1 : (isDark ? 0.90 : 0.86))
+    }
+
+    var windowOutlineColor: Color {
+        if style == .enamel { return Color.white.opacity(isDark ? 0.22 : 0.92) }
+        return isDark ? Color.white.opacity(0.28) : Color.black.opacity(0.25)
+    }
+
+    var windowOutlineWidth: CGFloat {
+        style == .enamel ? 0.7 : 0.5
     }
 
     /// 展开区的分隔只表示层级，避免把各模块色延伸到整条横线。
@@ -264,16 +346,23 @@ struct MonitorPalette: Equatable {
         Color(hex: isDark ? 0xD2CAFF : 0x615B86).opacity(isDark ? 0.14 : 0.15)
     }
 
-    /// 行卡片表面渐变与填充规格：平衡为均布中性玻璃；活力深色采用高浓度渐变，浅色采用低浓度行头微晕并衰减归零。
+    /// 行卡片表面渐变与填充规格：平衡为均布中性玻璃；釉彩为温润底色叠模块微染；活力深色采用高浓度渐变，浅色采用低浓度行头微晕并衰减归零。
     struct RowGlassSpec {
         let color: Color
         let fullOpacity: Double
         let faintOpacity: Double
         let fadeEnd: Double
         let isUniform: Bool
+        var tintOverlay: Color? = nil
     }
 
     func rowGlassSpec(for kind: MonitorKind?) -> RowGlassSpec {
+        if style == .enamel {
+            let tint = kind.map { moduleTint(for: $0) } ?? displayTint
+            return RowGlassSpec(color: cardFill, fullOpacity: 1, faintOpacity: 1,
+                                fadeEnd: MonitorConstants.rowTintFadeEnd, isUniform: true,
+                                tintOverlay: tint.opacity(0.042))
+        }
         if style != .vibrant {
             return RowGlassSpec(color: style == .jetBrains ? cardFill : neutralGlassTint, fullOpacity: 1, faintOpacity: 1,
                                 fadeEnd: MonitorConstants.rowTintFadeEnd, isUniform: true)
@@ -291,12 +380,16 @@ struct MonitorPalette: Equatable {
                             faintOpacity: 0.0, fadeEnd: 108.0, isUniform: false)
     }
 
-    /// 行玻璃填充:平衡为均布中性玻璃;活力按明暗分层衰减。
+    /// 行玻璃填充:平衡为均布中性玻璃;釉彩叠加模块色轻染;活力按明暗分层衰减。
     @ViewBuilder
     func rowGlassFill(for kind: MonitorKind?) -> some View {
         let spec = rowGlassSpec(for: kind)
         if spec.isUniform {
-            spec.color
+            if let overlay = spec.tintOverlay {
+                spec.color.overlay(overlay)
+            } else {
+                spec.color
+            }
         } else {
             RowGlassFadeFill(
                 tint: spec.color,
@@ -310,15 +403,16 @@ struct MonitorPalette: Equatable {
     /// 行卡白罩，内容和原生底座共用，保持材质层次一致。
     /// 调试构建可用 `-HagimiCardBrighten` 覆盖浅色这一层。
     var cardBrightenOpacity: Double {
-        if isDark { return 0.01 }
-        if let override = TemporaryInstanceOverrides.lightCardBrightenOpacity {
+        if !isDark, let override = TemporaryInstanceOverrides.lightCardBrightenOpacity {
             return override
         }
         switch style {
+        case .enamel:
+            return 0
         case .balanced:
-            return 0.08
+            return isDark ? 0.01 : 0.08
         case .vibrant, .jetBrains:
-            return 0.10
+            return isDark ? 0.01 : 0.10
         }
     }
 
@@ -326,6 +420,8 @@ struct MonitorPalette: Equatable {
         switch style {
         case .jetBrains:
             return detailRule
+        case .enamel:
+            return moduleTint(for: kind).opacity(0.23)
         case .balanced:
             return neutralSeparator
         case .vibrant:
@@ -337,6 +433,8 @@ struct MonitorPalette: Equatable {
         switch style {
         case .jetBrains:
             return detailRule
+        case .enamel:
+            return displayTint.opacity(0.23)
         case .balanced:
             return neutralSeparator
         case .vibrant:
@@ -351,7 +449,7 @@ struct MonitorPalette: Equatable {
                 return Color(hex: 0x7A91B4).opacity(0.16)
             }
             return displayTint.opacity(0.11)
-        case .vibrant, .jetBrains:
+        case .vibrant, .jetBrains, .enamel:
             return displayTint.opacity(isDark ? 0.18 : 0.11)
         }
     }
@@ -360,7 +458,7 @@ struct MonitorPalette: Equatable {
         switch style {
         case .balanced:
             moduleTint(for: kind).opacity(isDark ? 0.18 : 0.10)
-        case .vibrant, .jetBrains:
+        case .vibrant, .jetBrains, .enamel:
             moduleTint(for: kind).opacity(isDark ? 0.20 : 0.12)
         }
     }

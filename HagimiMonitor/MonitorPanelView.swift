@@ -411,7 +411,7 @@ struct MonitorPanelView: View {
                     .compatiblePulseEffect(trigger: store.isPanelVisible)
 
                 Text(String(localized: "SYSTEM · LIVE"))
-                    .monitorPanelLabelFont(tracking: 1.1)
+                    .monitorPanelHeaderLabelFont()
                     .foregroundStyle(theme.captionText)
 
                 if let mark = TemporaryInstanceOverrides.label {
@@ -1254,7 +1254,8 @@ struct CPUCoresDetail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(shape.fill(theme.palette.coreSurface))
+        .background(shape.fill(theme.palette.coreClusterFill(for: color)))
+        .overlay(shape.strokeBorder(theme.palette.coreClusterBorder(for: color), lineWidth: 0.5))
         .overlay {
             if let activeID = hoveredCore, let core = cores.first(where: { $0.index == activeID }) {
                 coreHoverBubbleOverlay(for: core, in: cores, color: color)
@@ -2774,7 +2775,49 @@ private struct PanelCardBrightenModifier: ViewModifier {
 }
 
 private extension Font {
-    static let panelMainReading = Font.system(size: 13, weight: .semibold).monospacedDigit()
+    static func panelMainReading(for style: PanelStyle) -> Font {
+        style == .enamel
+            ? .system(size: 13, weight: .bold).monospacedDigit()
+            : .system(size: 13, weight: .semibold).monospacedDigit()
+    }
+}
+
+private struct PanelHeaderLabelFontModifier: ViewModifier {
+    @Environment(\.panelStyle) private var panelStyle
+
+    func body(content: Content) -> some View {
+        if panelStyle == .enamel {
+            content
+                .font(.system(size: 11, weight: .semibold))
+                .kerning(1.4)
+        } else {
+            content
+                .font(.caption2.weight(.semibold))
+                .kerning(1.1)
+        }
+    }
+}
+
+private struct PanelReadingFontModifier: ViewModifier {
+    @Environment(\.panelStyle) private var panelStyle
+
+    func body(content: Content) -> some View {
+        content.font(.panelMainReading(for: panelStyle))
+    }
+}
+
+private struct PanelMetricLabelFontModifier: ViewModifier {
+    @Environment(\.panelStyle) private var panelStyle
+
+    func body(content: Content) -> some View {
+        if panelStyle == .enamel {
+            content.font(.system(size: 12.5, weight: .semibold))
+        } else {
+            content
+                .font(.callout.weight(.medium))
+                .kerning(0.15)
+        }
+    }
 }
 
 extension View {
@@ -2786,6 +2829,10 @@ extension View {
 }
 
 extension Text {
+    func monitorPanelHeaderLabelFont() -> some View {
+        modifier(PanelHeaderLabelFontModifier())
+    }
+
     func monitorPanelLabelFont(tracking: CGFloat) -> some View {
         self
             .font(.caption2.weight(.semibold))
@@ -2793,12 +2840,11 @@ extension Text {
     }
 
     func monitorPanelReadingFont() -> some View {
-        self.font(.panelMainReading)
+        modifier(PanelReadingFontModifier())
     }
 
     func monitorPanelMetricLabelFont() -> some View {
-        self.font(.callout.weight(.medium))
-            .kerning(0.15)
+        modifier(PanelMetricLabelFontModifier())
     }
 
     func monitorPanelCaptionFont(_ style: Font.TextStyle = .subheadline, weight: Font.Weight = .medium) -> some View {
@@ -3634,7 +3680,7 @@ private struct BluetoothGlassRow: View, Equatable {
                         .monitorPanelModuleTitleSlot()
 
                     Text(devices.isEmpty ? "--" : module.summary)
-                        .font(devices.isEmpty ? .subheadline : .panelMainReading)
+                        .font(devices.isEmpty ? .subheadline : .panelMainReading(for: theme.palette.style))
                         .foregroundStyle(devices.isEmpty ? theme.captionText : theme.valueText)
                         .lineLimit(1)
                         .overlay(alignment: .trailing) {

@@ -81,6 +81,7 @@ struct ModuleRowPreview: View {
                 .strokeBorder(palette.cardBorderColor, lineWidth: 0.5)
                 .allowsHitTesting(false)
         )
+        .environment(\.panelStyle, palette.style)
     }
 
     // MARK: 行头
