@@ -237,6 +237,10 @@ private final class QuickAccessShortcutModel: ObservableObject {
         isRecording = true
         // 防止录制时按下当前组合直接触发面板。
         KeyboardShortcuts.disable(name)
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard let self else { return event }
             return self.handle(event)

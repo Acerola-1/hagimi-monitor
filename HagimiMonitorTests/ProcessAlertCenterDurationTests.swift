@@ -121,4 +121,21 @@ struct ProcessAlertCenterDurationTests {
         #expect(metrics.contains(.cpu))
         #expect(metrics.contains(.memory))
     }
+
+    @Test func lowAndShortLivedObservationsDoNotRetainStateEntries() {
+        let center = center()
+        let lowBatch = (0..<200).map { index in
+            (name: "Normal-\(index)", pid: pid_t(1000 + index), usage: 1.0)
+        }
+        center.ingest(cpu: lowBatch, memory: [], gpu: [], network: [], at: at(0))
+        #expect(center.trackedStateCountForTesting == 0)
+        #expect(center.trackedEpisodeCountForTesting == 0)
+
+        // 未达 120 秒持续门槛即恢复的事件也必须立即清理状态。
+        center.ingest(cpu: cpu("Transient", highCPU), memory: [], gpu: [], network: [], at: at(60))
+        #expect(center.trackedStateCountForTesting == 1)
+        center.ingest(cpu: cpu("Transient", 2.0), memory: [], gpu: [], network: [], at: at(120))
+        #expect(center.trackedStateCountForTesting == 0)
+        #expect(center.trackedEpisodeCountForTesting == 0)
+    }
 }

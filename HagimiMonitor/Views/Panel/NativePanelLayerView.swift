@@ -757,6 +757,7 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
         // 渐变保持顶部锚点，独立于系统材质的图层与坐标方向。
         wash.wantsLayer = true
         surface.addSubview(wash)
+        tint.magnificationFilter = .linear
         wash.layer?.addSublayer(tint)
         sheen.anchorPoint = .zero
         sheen.position = .zero

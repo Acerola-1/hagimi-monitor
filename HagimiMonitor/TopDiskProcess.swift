@@ -44,6 +44,7 @@ struct RawDiskProcess: Sendable {
 nonisolated final class DiskSnapshotCursor: @unchecked Sendable {
     private var previous: [pid_t: (read: UInt64, write: UInt64)] = [:]
     private var previousTime: Date?
+    var hasBaseline: Bool { previousTime != nil }
 
     /// 后台采样磁盘 I/O 最高的 N 个进程。
     /// 使用 `proc_pid_rusage` 读取 `ri_diskio_bytesread` / `ri_diskio_byteswritten`,

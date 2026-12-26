@@ -1450,6 +1450,7 @@ struct CoreRingHoverRegion: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            removeMonitors()
             guard let window else { return }
             if let panel = window as? NativePanelWindow {
                 panelPointer = panel.pointerDidChange.sink { [weak self] in self?.checkPointer() }
@@ -1468,10 +1469,14 @@ struct CoreRingHoverRegion: NSViewRepresentable {
             }
         }
 
-        func stopTracking() {
+        private func removeMonitors() {
             panelPointer = nil
             if let buttonMonitor { NSEvent.removeMonitor(buttonMonitor) }
             buttonMonitor = nil
+        }
+
+        func stopTracking() {
+            removeMonitors()
             onHover?(nil)
         }
 
@@ -4921,6 +4926,7 @@ struct DelayedTooltipOverlay: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            removeEventObservers()
             guard let window else { return }
             if let panel = window as? NativePanelWindow {
                 panelPointer = panel.pointerDidChange.sink { [weak self] in self?.checkPointer() }
@@ -4933,10 +4939,14 @@ struct DelayedTooltipOverlay: NSViewRepresentable {
             }
         }
 
-        func stopObserving() {
+        private func removeEventObservers() {
             panelPointer = nil
             if let buttonMonitor { NSEvent.removeMonitor(buttonMonitor) }
             buttonMonitor = nil
+        }
+
+        func stopObserving() {
+            removeEventObservers()
             if let trackingArea {
                 removeTrackingArea(trackingArea)
                 self.trackingArea = nil

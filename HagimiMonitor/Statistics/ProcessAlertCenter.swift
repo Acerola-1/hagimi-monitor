@@ -376,6 +376,8 @@ final class ProcessAlertCenter: ObservableObject {
 
         // 对未出现在本拍有效指标结果中的关注事件标记为观测未知。
         settleUnobservedMetrics(at: date, providedMetrics: effectiveProvided)
+        // 清理已过冷却期的通知时间戳，避免字典随历史应用无限增长。
+        lastNotifiedAt = lastNotifiedAt.filter { date.timeIntervalSince($0.value) < Self.notificationCooldown }
 
         refreshActiveList()
     }
@@ -523,8 +525,18 @@ final class ProcessAlertCenter: ObservableObject {
             states[key] = nil
             episodes[key] = nil
             notifiedTiers[key] = nil
+        } else if !transition.state.isRunning {
+            // 普通低负载观测或未达持续资格就恢复的事件不继续滞留状态字典。
+            states[key] = nil
+            episodes[key] = nil
+            notifiedTiers[key] = nil
         }
     }
+
+    #if DEBUG
+    var trackedStateCountForTesting: Int { states.count }
+    var trackedEpisodeCountForTesting: Int { episodes.count }
+    #endif
 
     /// 用状态机的真实统计覆盖展示模型里的时长字段。
     private func record(

@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import Testing
@@ -130,5 +131,54 @@ struct NativeReportExportServiceTests {
         #expect(pdfName.hasPrefix("HagimiMonitor-Report-"))
         #expect(pdfName.hasSuffix(".pdf"))
         #expect(mdName.hasSuffix(".md"))
+    }
+}
+
+@Suite("报表窗口释放闭环")
+@MainActor
+struct ReportWindowLifecycleTests {
+    private func pumpRunLoop() {
+        autoreleasepool {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+    }
+
+    @Test func reportWindowAndViewModelDeallocateOnClose() async {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("report-window-lifecycle-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let recorder = StatisticsRecorder(
+            databaseURL: tempDir.appendingPathComponent("metrics.sqlite3"),
+            processStoreDirectory: tempDir.appendingPathComponent("processes"),
+            processAlertCenter: ProcessAlertCenter(),
+            recordingEnabled: false
+        )
+
+        weak var weakWindow: NSWindow?
+        weak var weakVM: NativeReportViewModel?
+
+        autoreleasepool {
+            ReportWindowPresenter.open(recorder: recorder)
+            weakWindow = ReportWindowPresenter.windowForTesting
+            weakVM = ReportWindowPresenter.viewModelForTesting
+            #expect(weakWindow != nil)
+            #expect(weakVM != nil)
+            ReportWindowPresenter.closeForTesting()
+            #expect(ReportWindowPresenter.windowForTesting == nil)
+            #expect(ReportWindowPresenter.viewModelForTesting == nil)
+        }
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while (weakWindow != nil || weakVM != nil) && ContinuousClock.now < deadline {
+            await Task.yield()
+            pumpRunLoop()
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(weakWindow == nil, "关闭报表窗口后 NSWindow 应彻底析构")
+        #expect(weakVM == nil, "关闭报表窗口后 NativeReportViewModel 应彻底析构")
+        // 等待关窗前派发的后台快照读任务结束，避免临时库目录先被删除。
+        try? await Task.sleep(for: .milliseconds(200))
+        recorder.flushForTermination()
     }
 }

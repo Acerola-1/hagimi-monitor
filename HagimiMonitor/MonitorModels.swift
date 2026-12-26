@@ -917,8 +917,8 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
     // 实测表现为在状态写回处释放已释放对象的 SIGSEGV 与 `UInt64(±inf)` trap。
     // 收归实例所有后,同一 store 内的所有采样都跑在它自己的串行队列上,天然串行。
     private var panelGPUCursor = GPUDeltaCursor()
-    private let panelDiskCursor = DiskSnapshotCursor()
-    private let panelNetworkCursor = NetworkDeltaCursor()
+    private var panelDiskCursor = DiskSnapshotCursor()
+    private var panelNetworkCursor = NetworkDeltaCursor()
     #if !DIRECT_DISTRIBUTION
     // 直连版的 CPU TOP 走 ps 通道(`sampleTopCPUViaPS`),没有差分游标;
     // `CPUDeltaCursor` 本身也只在非直连渠道编译。
@@ -1084,6 +1084,8 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
             stopProcSampleTimer()
             // 新一轮的占用率只计算面板可见期间的活动。
             panelGPUCursor = GPUDeltaCursor()
+            panelDiskCursor = DiskSnapshotCursor()
+            panelNetworkCursor = NetworkDeltaCursor()
             #if !DIRECT_DISTRIBUTION
             panelCPUCursor = CPUDeltaCursor()
             #endif
@@ -1232,21 +1234,28 @@ nonisolated private final class PowerSourceRunLoopBox: @unchecked Sendable {
         }
 
         #if DIRECT_DISTRIBUTION
+        // 磁盘和网络都要两次快照才能算速率。新会话仅补采一次，沿用可见性和代际校验。
+        let ioBaselineDelay: DispatchTimeInterval? = allowsBaselineRetry ? .milliseconds(200) : nil
         if active.contains(.storage) {
             let cursor = panelDiskCursor
             samplePanelProcesses(
-                .storage, on: procSampleQueue, includeSystem: \.diskShowSystemProcesses, result: \.topDiskProcesses
-            ) { enrichDisk(cursor.sampleTopDiskProcesses(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID)) }
+                .storage, on: procSampleQueue, includeSystem: \.diskShowSystemProcesses, result: \.topDiskProcesses,
+                baselineDelay: ioBaselineDelay
+            ) {
+                let hadBaseline = cursor.hasBaseline
+                let rows = cursor.sampleTopDiskProcesses(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID)
+                return !hadBaseline && cursor.hasBaseline ? nil : enrichDisk(rows)
+            }
         }
 
         if active.contains(.network) {
             let cursor = panelNetworkCursor
             samplePanelProcesses(
-                .network, on: nettopQueue, includeSystem: \.networkShowSystemProcesses, result: \.topNetworkProcesses
+                .network, on: nettopQueue, includeSystem: \.networkShowSystemProcesses, result: \.topNetworkProcesses,
+                baselineDelay: ioBaselineDelay
             ) {
                 switch cursor.sampleOutcome(limit: 5, includeSystemProcesses: $0, excludedPID: selfPID) {
-                case .failed: return nil
-                case .baselineEstablished: return []
+                case .failed, .baselineEstablished: return nil
                 case .sampled(let raw, _): return enrichNetwork(raw)
                 }
             }
