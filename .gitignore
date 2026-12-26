@@ -93,5 +93,12 @@ tmp-shots/
 *.profraw
 *-audit.json
 
+# 性能审计仅保存报告、汇总和复测脚本
+/reports/**/raw/
+/reports/**/*.trace
+/reports/**/*.xcresult
+/reports/**/*.jsonl
+/reports/**/__pycache__/
+
 # macOS 桌面杂项
 .DS_Store

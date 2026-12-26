@@ -188,6 +188,10 @@ xcodebuild -project hagimi-monitor.xcodeproj -scheme HagimiMonitor -configuratio
 xcodebuild -project hagimi-monitor.xcodeproj -scheme HagimiMonitorDirect -configuration Debug test
 ```
 
+## 性能审计
+
+[历史报告与复测方法](reports/README.md) 按日期和主题整理。仓库只保留报告、汇总结果和复测脚本，原始采样放在本地 `tmp/`。
+
 ## Star History
 
 <p align="center">

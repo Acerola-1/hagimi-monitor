@@ -1,0 +1,112 @@
+diff --git a/HagimiMonitor/Views/Panel/FluidPanelController.swift b/HagimiMonitor/Views/Panel/FluidPanelController.swift
+index 00d4acee..f16e0eee 100644
+--- a/HagimiMonitor/Views/Panel/FluidPanelController.swift
++++ b/HagimiMonitor/Views/Panel/FluidPanelController.swift
+@@ -481,6 +481,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
+     private let statusItem: NSStatusItem
+     private let panel: NSPanel
+     private var hostingView: NSHostingView<AnyView>?
++    private var auditDetachedContent: NSView?
+ 
+     /// 面板树观察侧门控:隐藏期冻结失效,呼出开闸补发一次(见 PanelRefreshGate)。
+     private let panelRefreshGate: PanelRefreshGate
+@@ -971,6 +972,13 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
+     }
+ 
+     private func showPanel() {
++        if AuditPanelGraphics.mode == "dispose-host", hostingView == nil {
++            configurePanel()
++        }
++        if let content = auditDetachedContent {
++            panel.contentView = content
++            auditDetachedContent = nil
++        }
+         #if DISPLAY_CONTROL
+         store.displayControlController.dismissMediaControlOSD()
+         #endif
+@@ -1013,7 +1021,12 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
+             size = CGSize(width: MonitorConstants.panelIdealWidth + MonitorConstants.panelNativeShadowInset * 2,
+                 height: min(layoutMetrics.maxContentHeight, screen?.visibleFrame.height ?? 800))
+ 
+-        setPanelFrame(size: size)
++        if AuditPanelGraphics.mode == "short-window", let frame = panelMotion?.currentFrame {
++            let inset = MonitorConstants.panelNativeShadowInset
++            setPanelFrame(size: CGSize(width: size.width, height: min(size.height, frame.windowContentSize.height + inset * 2)))
++        } else {
++            setPanelFrame(size: size)
++        }
+ 
+         if #unavailable(macOS 27.0) {
+             statusItem.button?.highlight(true)
+@@ -1123,6 +1136,14 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
+         // 关门晚于上面的隐藏回调发布,保证 isPanelVisible 变 false 的
+         // 最后一次转发送达视图、驱动隐藏复位;此后冻结面板树。
+         panelRefreshGate.close()
++        if AuditPanelGraphics.mode == "detach-host" {
++            auditDetachedContent = panel.contentView
++            panel.contentView = nil
++        } else if AuditPanelGraphics.mode == "dispose-host" {
++            panel.contentView = nil
++            hostingView = nil
++            panelMotion = nil
++        }
+         // 隐藏期间保留窗口内容及几何，避免再次呼出时同步重挂整棵宿主树。
+         // 采样可见租约、观察门控和运动暂停独立负责隐藏态的后台开销。
+     }
+@@ -1179,7 +1200,8 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
+         }
+         guard let buttonWindow = statusItem.button?.window,
+               let screen = buttonWindow.screen else { return }
+-        let available = buttonWindow.frame.minY - screen.visibleFrame.minY - Self.panelBottomMargin
++        let screenCapacity = buttonWindow.frame.minY - screen.visibleFrame.minY - Self.panelBottomMargin
++        let available = AuditPanelGraphics.mode == "short-cap" ? min(480, screenCapacity) : screenCapacity
+         guard available > 0, layoutMetrics.maxContentHeight != available else { return }
+         layoutMetrics.maxContentHeight = available
+     }
+diff --git a/HagimiMonitor/Views/Panel/NativePanelLayerView.swift b/HagimiMonitor/Views/Panel/NativePanelLayerView.swift
+index 487d19e7..1f02699d 100644
+--- a/HagimiMonitor/Views/Panel/NativePanelLayerView.swift
++++ b/HagimiMonitor/Views/Panel/NativePanelLayerView.swift
+@@ -3,6 +3,10 @@ import Combine
+ import SwiftUI
+ import QuartzCore
+ 
++enum AuditPanelGraphics {
++    static let mode = UserDefaults.standard.string(forKey: "auditPanelGraphics") ?? "stock"
++}
++
+ final class NativePanelWindow: NSPanel {
+     let pointerDidChange = PassthroughSubject<Void, Never>()
+     var escapeAction: (() -> Void)?
+@@ -191,7 +195,7 @@ final class NativePanelContentHost: NativePanelFlippedView {
+     }
+ 
+     func updateBackdrop(id: String, palette: MonitorPalette, enabled: Bool) {
+-        guard enabled else {
++        guard enabled, AuditPanelGraphics.mode != "no-cards", AuditPanelGraphics.mode != "no-materials" else {
+             backdrop?.removeFromSuperview()
+             backdrop = nil
+             return
+@@ -740,10 +744,10 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
+         layer?.addSublayer(contourShadow)
+         addSubview(surface)
+         surface.wantsLayer = true
+-        surface.layer?.mask = maskShape
++        if AuditPanelGraphics.mode != "no-outer-mask" { surface.layer?.mask = maskShape }
+         effect.material = .popover; effect.blendingMode = .behindWindow; effect.state = .active
+         effect.wantsLayer = true
+-        surface.addSubview(effect)
++        if AuditPanelGraphics.mode != "no-base", AuditPanelGraphics.mode != "no-materials" { surface.addSubview(effect) }
+         effect.layer?.addSublayer(tint)
+         header.sizingOptions = [.intrinsicContentSize]
+         surface.addSubview(header)
+@@ -751,7 +755,8 @@ final class NativePanelSurface: NativePanelFlippedView, NativePanelLayerRenderer
+         scroll.borderType = .noBorder
+         clip.drawsBackground = false; clip.nativeMotion = motion.nativeLayer; clip.wantsLayer = true
+         scroll.contentView = clip; scroll.documentView = document; scroll.nativeMotion = motion.nativeLayer
+-        scroll.wantsLayer = true; scroll.layer?.mask = viewportMask
++        scroll.wantsLayer = true
++        if AuditPanelGraphics.mode != "no-viewport-mask" { scroll.layer?.mask = viewportMask }
+         scroll.onOffsetChanged = { [weak self] in self?.updateScrollFade() }
+         surface.addSubview(scroll)
+         footer.sizingOptions = [.intrinsicContentSize]
