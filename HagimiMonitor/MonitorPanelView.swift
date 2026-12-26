@@ -410,9 +410,10 @@ struct MonitorPanelView: View {
                     // 面板呼出时单次脉冲提示；避免常驻循环动画持续占用刷新时钟。
                     .compatiblePulseEffect(trigger: store.isPanelVisible)
 
-                Text(String(localized: "SYSTEM · LIVE"))
+                Text(String(localized: "Hagimi Monitor"))
                     .monitorPanelHeaderLabelFont()
-                    .foregroundStyle(theme.captionText)
+                    .foregroundStyle(theme.secondaryText)
+                    .lineLimit(1)
 
                 if let mark = TemporaryInstanceOverrides.label {
                     Text(mark)
@@ -2788,18 +2789,10 @@ private extension Font {
 }
 
 private struct PanelHeaderLabelFontModifier: ViewModifier {
-    @Environment(\.panelStyle) private var panelStyle
-
     func body(content: Content) -> some View {
-        if panelStyle == .enamel {
-            content
-                .font(.system(size: 11, weight: .semibold))
-                .kerning(1.4)
-        } else {
-            content
-                .font(.caption2.weight(.semibold))
-                .kerning(1.1)
-        }
+        content
+            .font(.system(size: 11.5, weight: .semibold))
+            .kerning(0.15)
     }
 }
 

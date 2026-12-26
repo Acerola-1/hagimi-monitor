@@ -1648,7 +1648,38 @@
         }
       }
     },
-    "HagimiMonitor": {},
+    "Hagimi Monitor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hagimi Monitor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hagimi Monitor"
+          }
+        }
+      }
+    },
+    "HagimiMonitor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HagimiMonitor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HagimiMonitor"
+          }
+        }
+      }
+    },
     "Issue": {
       "localizations": {
         "en": {
@@ -1677,22 +1708,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "发布版本"
-          }
-        }
-      }
-    },
-    "SYSTEM · LIVE": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SYSTEM · LIVE"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SYSTEM · LIVE"
           }
         }
       }
