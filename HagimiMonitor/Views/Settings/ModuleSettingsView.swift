@@ -4,7 +4,9 @@ struct ModuleSettingsView: View {
     let kind: MonitorKind
     @ObservedObject var settings: MonitorSettings
     @Environment(\.colorScheme) private var colorScheme
-    /// 电池分页预览的当前页:驱动预览胶囊与下方指标选项联动过滤。
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredMetric: String?
+    @State private var trialMetric: String?
     @State private var batteryTab: BatteryPageTab = .health
 
     /// 与面板同源的调色板,供实时预览卡取令牌。
@@ -36,6 +38,14 @@ struct ModuleSettingsView: View {
             }
         }
         .animation(.default, value: settings.isVisible(kind))
+        .onChange(of: batteryTab) { clearPreview() }
+        .onChange(of: kind) { clearPreview() }
+        .onChange(of: settings.isVisible(kind)) { clearPreview() }
+    }
+
+    private func clearPreview() {
+        hoveredMetric = nil
+        trialMetric = nil
     }
 
     @ViewBuilder
@@ -55,35 +65,21 @@ struct ModuleSettingsView: View {
                 if PanelHistoryChartStyle.supports(kind) {
                     SettingsDivider()
                     SettingsRow(title: String(localized: "settings.panel.chart-type")) {
-                        Picker(String(localized: "settings.panel.chart-type"), selection: Binding(
-                            get: { settings.panelChartStyle(for: kind) },
-                            set: { settings.setPanelChartStyle($0, for: kind) }
-                        )) {
-                            ForEach(PanelHistoryChartStyle.allCases) { style in
-                                Text(style.title).tag(style)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 190)
+                        SettingsChoice(label: String(localized: "settings.panel.chart-type"),
+                                       selection: Binding(
+                                           get: { settings.panelChartStyle(for: kind) },
+                                           set: { settings.setPanelChartStyle($0, for: kind) }
+                                       ), items: PanelHistoryChartStyle.allCases, title: { $0.title })
                     }
                 }
 
-                // 风扇没有明细勾选项，但图表类型仍需要同源主行预览。
-                if !availableMetrics.isEmpty || PanelHistoryChartStyle.supports(kind) {
+                if kind == .battery {
                     SettingsDivider()
-
-                    ModuleRowPreview(
-                        kind: kind,
-                        metrics: enabledMetrics,
-                        memoryPressureMode: memoryPressureMode,
-                        palette: palette,
-                        metricOrders: settings.panelOrders,
-                        chartStyle: settings.panelChartStyle(for: kind),
-                        batteryTab: $batteryTab
-                    )
-                    .padding(.horizontal, 10)
-                    .padding(.top, 6)
+                    SettingsChoice(label: String(localized: "panel.power-pages"), selection: $batteryTab,
+                                   items: BatteryPageTab.previewCases, title: { $0.title })
+                        .padding(.top, 10)
+                } else if !availableMetrics.isEmpty || PanelHistoryChartStyle.supports(kind) {
+                    SettingsDivider()
                 }
 
                 if kind == .battery && selectionMetrics.isEmpty {
@@ -94,39 +90,74 @@ struct ModuleSettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                } else {
+                } else if !selectionMetrics.isEmpty {
                     LazyVGrid(columns: [
                         GridItem(.flexible(), spacing: 8),
                         GridItem(.flexible(), spacing: 8)
-                    ], spacing: 0) {
+                    ], spacing: 6) {
                         ForEach(selectionMetrics) { metric in
                             let isSelected = settings.isMetricEnabled(metric.id, for: kind)
                             let isShelved = metric.id == "power-flow" && PowerFlowArchive.isShelved
+                            let canSelect = settings.canEnableMetric(metric.id, for: kind) && !isShelved
                             MetricSelectionRow(
                                 title: metric.title,
                                 isSelected: isSelected,
-                                isEnabled: settings.canEnableMetric(metric.id, for: kind) && !isShelved,
+                                hovering: hoveredMetric == metric.id,
+                                isEnabled: canSelect,
                                 tip: metric.tip,
                                 lockNote: isShelved ? String(localized: "metric.battery.power-flow.shelved") : nil
                             ) {
-                                settings.setMetric(metric.id, enabled: !isSelected, for: kind)
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                                    trialMetric = nil
+                                    settings.setMetric(metric.id, enabled: !isSelected, for: kind)
+                                }
+                            }
+                            .onHover { inside in
+                                if inside && canSelect {
+                                    hoveredMetric = metric.id
+                                } else if hoveredMetric == metric.id {
+                                    hoveredMetric = nil
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .task(id: hoveredMetric) {
+                        trialMetric = nil
+                        guard let id = hoveredMetric, !settings.isMetricEnabled(id, for: kind) else { return }
+                        // 路过未选项时不打扰，停留后仅在示例中试放，不写入设置。
+                        try? await Task.sleep(for: .milliseconds(250))
+                        guard !Task.isCancelled, hoveredMetric == id, !settings.isMetricEnabled(id, for: kind) else { return }
+                        trialMetric = id
+                    }
+                }
+
+                // 风扇没有明细勾选项，但图表类型仍需要同源主行预览。
+                if !availableMetrics.isEmpty || PanelHistoryChartStyle.supports(kind) {
+                    ModuleRowPreview(
+                        kind: kind,
+                        metrics: previewMetrics,
+                        memoryPressureMode: memoryPressureMode,
+                        palette: palette,
+                        metricOrders: settings.panelOrders,
+                        chartStyle: settings.panelChartStyle(for: kind),
+                        batteryTab: $batteryTab,
+                        highlightedMetric: hoveredMetric,
+                        isTrial: trialMetric != nil
+                    )
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 10)
+                    .padding(.top, selectionMetrics.isEmpty ? 8 : 0)
                 }
             }
 
             if kind == .memory {
                 SettingsGroup {
                     SettingsRow(title: String(localized: "settings.memory.primary-metric")) {
-                        Picker(String(localized: "settings.memory.primary-metric"), selection: $settings.memoryPrimaryMetric) {
-                            ForEach(MemoryPrimaryMetricPreference.allCases) { metric in
-                                Text(metric.title).tag(metric)
-                            }
-                        }
-                        .labelsHidden()
-                        .compatibleTabPickerStyle()
-                        .frame(width: 190)
+                        SettingsChoice(label: String(localized: "settings.memory.primary-metric"),
+                                       selection: $settings.memoryPrimaryMetric,
+                                       items: MemoryPrimaryMetricPreference.allCases, title: { $0.title })
                     }
 
                     SettingsDivider()
@@ -258,16 +289,17 @@ struct ModuleSettingsView: View {
             }
     }
 
-    /// 预览卡数据源:当前勾选的指标(顺序与面板渲染一致)。
-    private var enabledMetrics: [MetricSwitch] {
-        availableMetrics.filter { settings.isMetricEnabled($0.id, for: kind) }
+    private var previewMetrics: [MetricSwitch] {
+        availableMetrics.filter { settings.isMetricEnabled($0.id, for: kind) || $0.id == trialMetric }
     }
 
-    /// 监测项目列表随电池分页联动:电池模块按当前分页归属过滤,其余模块为全部可勾指标。
+    /// 选项与预览使用同一排序，隐藏指标保留原位，独立于网格的功率流放在末尾。
     private var selectionMetrics: [MetricSwitch] {
-        guard kind == .battery else { return availableMetrics }
-        let names = batteryTab.metricNames
-        return availableMetrics.filter { names.contains($0.id) }
+        let scope: PanelOrderScope = kind == .battery ? .battery(batteryTab) : .metrics(kind)
+        let available = availableMetrics.filter { kind != .battery || batteryTab.metricNames.contains($0.id) }
+        let byID = Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0) })
+        let ids = settings.orderedPanelIDs(for: scope, available: available.map(\.id))
+        return ids.compactMap { byID[$0] } + available.filter { !ids.contains($0.id) }
     }
 
     /// 监测项目列表与面板实际显示保持一致:压力模式下面板里「压力」槽位
@@ -288,6 +320,7 @@ struct ModuleSettingsView: View {
 private struct MetricSelectionRow: View {
     let title: String
     let isSelected: Bool
+    let hovering: Bool
     let isEnabled: Bool
     /// 悬浮说明（如「部分 macOS 27 机型尚不可用」）。nil 时不渲染角标，
     /// 行为与普通行完全一致；角标只作提示，不阻断勾选。
@@ -298,12 +331,7 @@ private struct MetricSelectionRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.clear)
-                    .frame(width: 16, height: 16)
-
+            HStack(spacing: 6) {
                 Text(title)
                     .font(.body)
                     .foregroundStyle(isEnabled || lockNote != nil ? .primary : .secondary)
@@ -322,14 +350,28 @@ private struct MetricSelectionRow: View {
                         .help(tip)
                 }
 
-                Spacer(minLength: 16)
+                Spacer(minLength: 0)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "plus.circle")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 44)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: 32)
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.045))
+                    .overlay {
+                        if hovering && isEnabled {
+                            RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.65))
+                        }
+                    }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .disabled(!isEnabled)
         .opacity(lockNote == nil ? 1 : 0.45)
         .help(tip ?? "")

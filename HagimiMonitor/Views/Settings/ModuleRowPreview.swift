@@ -12,8 +12,10 @@ struct ModuleRowPreview: View {
     let palette: MonitorPalette
     let metricOrders: [String: [String]]
     var chartStyle: PanelHistoryChartStyle = .bars
-    /// 电池模块分页选择(健康/拓扑/供电):由设置页持有,驱动预览分页与下方指标选项联动。
+    /// 电池模块分页选择(健康/拓扑/供电):由设置页持有,驱动预览与上方指标选项联动。
     @Binding var batteryTab: BatteryPageTab
+    var highlightedMetric: String?
+    var isTrial = false
     @Environment(\.nativePanelContentWidth) private var nativePanelContentWidth
 
     private var theme: MonitorPanelTheme {
@@ -54,7 +56,7 @@ struct ModuleRowPreview: View {
 
             if hasDetail {
                 if kind == .battery {
-                    // 电池展开区与面板 BatteryGlassRow 共用文字分页导航。
+                    // 分页入口位于选项上方，预览只绘制当前页。
                     batteryTabbedDetail
                         .padding(.horizontal, 10)
                         .padding(.bottom, 9)
@@ -196,7 +198,7 @@ struct ModuleRowPreview: View {
 
     // MARK: 电池分页预览
 
-    /// 与面板 BatteryGlassRow 同构的分页展开区:紧凑文字分段切换器,
+    /// 按设置页选中的分页显示面板内容。
     /// 各页渲染示例内容(拓扑=分项功耗网格+功率流图,健康=指标网格,沙盒版
     /// 流向图随面板迁入健康页,供电=固定诊断视图)。静态示例数据渲染,
     /// 不向设置页引入常驻动画驱动。
@@ -206,8 +208,6 @@ struct ModuleRowPreview: View {
             Rectangle()
                 .fill(theme.rowSeparator(for: kind))
                 .frame(height: 1)
-
-            PowerPagePicker(selection: $batteryTab, items: BatteryPageTab.previewCases, theme: theme)
 
             switch batteryTab {
             case .flow:
@@ -295,9 +295,12 @@ struct ModuleRowPreview: View {
                         let part = MetricSampleCatalog.sample(for: .cpu, id: id).parts.first
                         return MonitorMetric(name: id, value: (part?.text ?? "") + (part?.unit ?? ""),
                                              numericValue: part.flatMap { Double($0.text) })
-                    }, theme: theme).panelMetricSpan(2)
+                    }, theme: theme)
+                    .overlay { highlight(for: cell.id) }
+                    .panelMetricSpan(2)
                 } else if showsCoreDetail && kind == .cpu && cell.id == "core-split" {
                     CPUCoresDetail(detail: MetricSampleCatalog.cpuCoreDetail, theme: theme)
+                        .overlay { highlight(for: cell.id) }
                         .panelMetricSpan(2)
                         .zIndex(1)
                 } else {
@@ -308,9 +311,20 @@ struct ModuleRowPreview: View {
                         memoryPressureMode: memoryPressureMode,
                         palette: palette
                     )
+                    .overlay { highlight(for: cell.id) }
                     .panelMetricSpan(cell.span)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func highlight(for id: String) -> some View {
+        if highlightedMetric == id {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: isTrial ? [4, 3] : []))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

@@ -8,9 +8,7 @@ struct GeneralSettingsView: View {
     @ObservedObject var settings: MonitorSettings
     @ObservedObject var store: MonitorStore
 
-    /// 外观组分段选择器的统一宽度:宽度由内容自适应时,各行段宽分布
-    /// 不同(如「English」与「浅色」字宽差异)导致分段边界错开,视觉不对齐。
-    private static let segmentedPickerWidth: CGFloat = 220
+    @Environment(\.colorScheme) private var colorScheme
 
     /// 语言切换待重启提示:偏好与 AppleLanguages 覆写已同步写入,
     /// 仅提示用户重启(立即/稍后)以原子切换全部界面文案。
@@ -46,40 +44,40 @@ struct GeneralSettingsView: View {
 
             SettingsGroup(String(localized: "settings.appearance")) {
                 SettingsRow(title: String(localized: "settings.language")) {
-                    Picker(String(localized: "settings.language"), selection: $settings.languagePreference) {
-                        ForEach(AppLanguagePreference.allCases) { language in
-                            Text(language.title).tag(language)
-                        }
-                    }
-                    .labelsHidden()
-                    .compatibleTabPickerStyle()
-                    .frame(width: Self.segmentedPickerWidth)
+                    SettingsChoice(label: String(localized: "settings.language"),
+                                   selection: $settings.languagePreference,
+                                   items: AppLanguagePreference.allCases, title: { $0.title })
                 }
 
                 SettingsDivider()
 
                 SettingsRow(title: String(localized: "settings.theme")) {
-                    Picker(String(localized: "settings.theme"), selection: $settings.themePreference) {
-                        ForEach(AppThemePreference.allCases) { theme in
-                            Text(theme.title).tag(theme)
-                        }
-                    }
-                    .labelsHidden()
-                    .compatibleTabPickerStyle()
-                    .frame(width: Self.segmentedPickerWidth)
+                    SettingsChoice(label: String(localized: "settings.theme"),
+                                   selection: $settings.themePreference,
+                                   items: AppThemePreference.allCases, title: { $0.title })
                 }
 
                 SettingsDivider()
 
                 SettingsRow(title: String(localized: "settings.panelStyle")) {
-                    Picker(String(localized: "settings.panelStyle"), selection: $settings.panelStyle) {
-                        ForEach(PanelStyle.allCases) { style in
-                            Text(style.title).tag(style)
+                    HStack(spacing: 8) {
+                        let palette = MonitorPalette(colorScheme: colorScheme, style: settings.panelStyle)
+                        HStack(spacing: 2) {
+                            ForEach([MonitorKind.cpu, .gpu, .memory], id: \.self) { kind in
+                                Circle().fill(palette.moduleTint(for: kind)).frame(width: 8, height: 8)
+                            }
                         }
+                        .accessibilityHidden(true)
+                        Picker(String(localized: "settings.panelStyle"), selection: $settings.panelStyle) {
+                            ForEach(PanelStyle.allCases) { style in
+                                Text(style.title).tag(style)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .controlSize(.regular)
+                        .fixedSize()
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .frame(width: Self.segmentedPickerWidth)
                 }
             }
 
@@ -333,63 +331,47 @@ private struct MenuBarDisplaySettingsSection: View {
 
     var body: some View {
         SettingsGroup(String(localized: "settings.menu-bar")) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "menu-bar-display.preview"))
-                    .font(.body.weight(.medium))
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        Spacer(minLength: 0)
-
-                        preview
-                            .fixedSize()
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.quaternary.opacity(0.55), in: Capsule())
-
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .defaultScrollAnchor(.center)
-                .frame(maxWidth: .infinity)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-
-            SettingsDivider()
-
             SettingsRow(title: String(localized: "menu-bar-display.mode")) {
-                Picker(String(localized: "menu-bar-display.mode"), selection: $settings.menuBarDisplayMode) {
-                    ForEach(MenuBarDisplayMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .labelsHidden()
-                .compatibleTabPickerStyle()
-                .frame(width: 220)
+                SettingsChoice(label: String(localized: "menu-bar-display.mode"),
+                               selection: $settings.menuBarDisplayMode,
+                               items: MenuBarDisplayMode.allCases, title: { $0.title })
             }
 
             if settings.menuBarDisplayMode == .ring {
                 SettingsDivider()
 
-                MenuBarRingLegendSection(
-                    darkMode: isDarkAppearance,
-                    increaseContrast: isHighContrast
-                )
+                SettingsRow(title: String(localized: "menu-bar-display.preview"),
+                            subtitle: String(localized: "menu-bar-display.ring-description")) {
+                    RingReading(animator: store.loadAnimator, darkMode: isDarkAppearance,
+                                increaseContrast: isHighContrast)
+                }
+                MenuBarRingLegendSection(darkMode: isDarkAppearance, increaseContrast: isHighContrast)
             } else if settings.menuBarDisplayMode == .metrics {
                 SettingsDivider()
 
                 SettingsRow(title: String(localized: "menu-bar-metric-layout.style")) {
-                    Picker(String(localized: "menu-bar-metric-layout.style"), selection: $settings.menuBarMetricLayoutStyle) {
-                        ForEach(MenuBarMetricLayoutStyle.allCases) { layoutStyle in
-                            Text(layoutStyle.title).tag(layoutStyle)
-                        }
-                    }
-                    .labelsHidden()
-                    .compatibleTabPickerStyle()
-                    .frame(width: 210)
+                    SettingsChoice(label: String(localized: "menu-bar-metric-layout.style"),
+                                   selection: $settings.menuBarMetricLayoutStyle,
+                                   items: MenuBarMetricLayoutStyle.allCases, title: { $0.title })
                 }
+
+                SettingsDivider()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(String(localized: "menu-bar-display.preview"))
+                        .font(.body.weight(.medium))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        MenuBarMetricLabel(items: store.previewMenuBarMetricItems(), style: .preview,
+                                           layoutStyle: settings.menuBarMetricLayoutStyle)
+                            .fixedSize()
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.quaternary.opacity(0.55), in: Capsule())
+                    }
+                    .defaultScrollAnchor(.center)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
 
                 SettingsDivider()
 
@@ -527,22 +509,24 @@ private struct MenuBarDisplaySettingsSection: View {
             settings.reorderMenuBarMetrics(difference.sources, before: nil)
         }
     }
+}
 
-    @ViewBuilder
-    private var preview: some View {
-        if settings.menuBarDisplayMode == .ring {
-            MenuBarLoadRingPreview(
-                animator: store.loadAnimator,
-                darkMode: isDarkAppearance,
-                increaseContrast: isHighContrast
-            )
-        } else {
-            MenuBarMetricLabel(
-                items: store.previewMenuBarMetricItems(),
-                style: .preview,
-                layoutStyle: settings.menuBarMetricLayoutStyle
-            )
+/// 负载动画只更新这一行中的图标和读数。
+private struct RingReading: View {
+    @ObservedObject var animator: MenuBarLoadAnimator
+    let darkMode: Bool
+    let increaseContrast: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            MenuBarLoadRingPreview(animator: animator, darkMode: darkMode, increaseContrast: increaseContrast)
+            Text(animator.displayedComputeLoad / 100, format: .percent.precision(.fractionLength(0)))
+                .font(.body.weight(.semibold).monospacedDigit())
+                .frame(minWidth: 38, alignment: .trailing)
         }
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -562,10 +546,6 @@ private struct MenuBarRingLegendSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "menu-bar-display.ring-description"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
             HStack(spacing: 8) {
                 ForEach(levelSpecimens, id: \.titleKey) { specimen in
                     HStack(spacing: 8) {
@@ -591,14 +571,13 @@ private struct MenuBarRingLegendSection: View {
 
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
-            HStack(spacing: 16) {
+            Divider()
+
+            HStack(alignment: .top, spacing: 8) {
                 badgeLegendItem(
                     showsAlert: true,
                     showsHUDBadge: false,
@@ -612,12 +591,10 @@ private struct MenuBarRingLegendSection: View {
                     titleKey: "menu-bar-ring.legend.hud-badge"
                 )
                 #endif
-
-                Spacer(minLength: 0)
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.bottom, 12)
     }
 
     private func badgeLegendItem(showsAlert: Bool, showsHUDBadge: Bool, titleKey: String) -> some View {
@@ -634,13 +611,15 @@ private struct MenuBarRingLegendSection: View {
             .frame(width: 21, height: 21)
 
             Text(LocalizedStringKey(titleKey))
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// 菜单栏指标行:勾选态、图标、名称与(legacy fallback 下的已选项)上下排序手柄同处一行。
+/// 菜单栏指标行:增删操作、图标、名称与(legacy fallback 下的已选项)上下排序手柄同处一行。
 /// macOS 27 的已选项由容器级重排手势调整顺序,备选项只负责加入已选集合。
 private struct MenuBarMetricRow: View {
     let kind: MenuBarMetricKind
@@ -659,9 +638,9 @@ private struct MenuBarMetricRow: View {
         HStack(spacing: 8) {
             Button(action: toggle) {
                 HStack(spacing: 12) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.clear)
+                    Image(systemName: isSelected ? "minus.circle" : "plus.circle")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(isEnabled ? Color.accentColor : .secondary)
                         .frame(width: 16, height: 16)
 
                     Image(systemName: kind.symbol)
