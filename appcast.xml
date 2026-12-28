@@ -3,10 +3,10 @@
     <channel>
         <title>HagimiMonitorDirect</title>
         <item>
-            <title>1.8.7</title>
-            <pubDate>Mon, 21 Dec 2026 13:33:47 +0000</pubDate>
-            <sparkle:version>112</sparkle:version>
-            <sparkle:shortVersionString>1.8.7</sparkle:shortVersionString>
+            <title>1.8.8</title>
+            <pubDate>Mon, 28 Dec 2026 12:42:35 +0000</pubDate>
+            <sparkle:version>113</sparkle:version>
+            <sparkle:shortVersionString>1.8.8</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description><![CDATA[<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:-apple-system,sans-serif;font-size:13px;line-height:1.5;padding:8px;}pre{white-space:pre-wrap;}</style></head><body><pre>
@@ -14,22 +14,26 @@
 
 ### 新功能
 
-- 「设置 → 常规」新增面板主题选项。默认使用 JetBrains，也可以切回大圆角的「活力」或「平衡」。明暗外观可单独设置。
+- 「设置 → 常规」新增「釉彩」和「浮光」两款面板主题，选择时可预览主题配色。
 
 ### 优化与体验
 
-- 三套主题统一采用更轻的主行字体，调整了展开明细的排版和底部按钮的悬停效果。
-- 磁盘主行保留容量占比，右侧显示实时读取和写入速率。展开后仍可查看可用空间。
+- 统一了设置页的选择控件。自定义监控指标时，悬停可查看已选指标的位置，或预览添加后的效果，点击才会保存。
+- 菜单栏负载环预览新增实时百分比，负载等级和角标说明也更容易对照。
+- CPU 占比条现在平滑过渡，更容易看清用户、系统和空闲占比的变化。
+- 降低了菜单栏和主面板的内存占用，保留快捷键快速呼出体验。
 
 ### English
 
-- Choose a panel theme in Settings → General. Keep JetBrains, the default, or bring back the rounded cards of Vibrant or Balanced. Light and dark appearance settings remain independent.
-- All three themes now use lighter text in the main rows. We also refined the layout of expanded details and the hover effect on the bottom buttons.
-- The disk row shows live read and write speeds alongside the percentage of space used. Expand the row to see available space.
+- Try the new Enamel and Aura panel themes in Settings → General. Color swatches show the selected palette.
+- Selection controls now look consistent across Settings. Hover over a metric to locate it in the preview or see how it would fit. Click to save the change.
+- The menu bar load ring preview now shows a live percentage, with clearer guides to load levels and badges.
+- The CPU bar now transitions smoothly so you can follow changes in user, system, and idle time.
+- The menu bar and main panel use less memory while keeping keyboard access to the panel fast.
 
 </pre></body></html>
 ]]></description>
-            <enclosure url="https://github.com/Acerola-1/hagimi-monitor/releases/download/v1.8.7/HagimiMonitor-v1.8.7.zip" length="6641737" type="application/octet-stream" sparkle:edSignature="8+yEFvjZ7et7YcqNDknf3FwY3CAryM/B5gjTHXBZ5jn7bDI+JAMxi/f5+Rgjo5xct4IM5iopU4C3ddtmqJU9CA=="/>
+            <enclosure url="https://github.com/Acerola-1/hagimi-monitor/releases/download/v1.8.8/HagimiMonitor-v1.8.8.zip" length="6683397" type="application/octet-stream" sparkle:edSignature="7huWxV8FSQOU3QyW9qudgXoNuzepp3GpDs+13Aa8yyvzvhuPmy3vrB1muRdsCRkVx+jj7o5IUCoxndU5+PmNDw=="/>
         </item>
     </channel>
 </rss>
