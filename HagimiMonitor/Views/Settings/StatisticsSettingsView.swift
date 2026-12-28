@@ -263,14 +263,14 @@ struct StatisticsSettingsView: View {
 
     private var rangeBar: some View {
         HStack(spacing: 12) {
-            Picker(String(localized: "overview.range.label"), selection: $range) {
-                Text(String(localized: "stats.settings.range.today")).tag(StatisticsOverviewRange.today)
-                Text(String(localized: "stats.settings.range.week")).tag(StatisticsOverviewRange.week)
-                Text(String(localized: "stats.settings.range.month")).tag(StatisticsOverviewRange.month)
-            }
-            .labelsHidden()
-            .compatibleTabPickerStyle()
-            .fixedSize()
+            SettingsChoice(label: String(localized: "overview.range.label"), selection: $range,
+                           items: StatisticsOverviewRange.allCases, title: { option in
+                switch option {
+                case .today: String(localized: "stats.settings.range.today")
+                case .week: String(localized: "stats.settings.range.week")
+                case .month: String(localized: "stats.settings.range.month")
+                }
+            })
 
             Spacer(minLength: 8)
 

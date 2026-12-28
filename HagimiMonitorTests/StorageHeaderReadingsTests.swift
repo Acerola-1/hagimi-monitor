@@ -50,11 +50,13 @@ struct StorageHeaderReadingsTests {
     }
 
     @MainActor @Test func storageHeaderWorstRatesFitSharedPill() {
-        let font = RowHeaderPillMetrics.valueFont
         let budget = RowHeaderPillMetrics.width - 2 * RowHeaderPillMetrics.horizontalPadding
-        for value in ["1023 B/s", "1024 KB/s", "1024 MB/s", "999 GB/s", "9.9 GB/s", "0 B/s", "—"] {
-            let width = (value as NSString).size(withAttributes: [.font: font]).width
-            #expect(width <= budget, "\(value) needs \(width)pt, budget \(budget)pt")
+        for style in [PanelStyle.jetBrains, .enamel] {
+            let font = RowHeaderPillMetrics.valueFont(for: style)
+            for value in ["1023 B/s", "1024 KB/s", "1024 MB/s", "999 GB/s", "9.9 GB/s", "0 B/s", "—"] {
+                let width = (value as NSString).size(withAttributes: [.font: font]).width
+                #expect(width <= budget, "\(style.rawValue) \(value) needs \(width)pt, budget \(budget)pt")
+            }
         }
     }
 }

@@ -10,9 +10,8 @@ import AppKit
 ///    所有位置纹丝不动;只有冲出常用宽度(CPU 冲上 100%)才轻微收缩格间距,
 ///    左右边缘与总宽在任何情况下都恒定。
 ///
-/// 字体与菜单栏其余文字同族(SF Rounded,与系统观感一致),等宽数字保证同位数串宽度
-/// 恒定;尾部单位字形(%、W、M…)拆出用小一号字号渲染,既省宽又形成「数字为主、
-/// 单位为辅」的层次。
+/// 横排数字使用系统正文字体，尾部单位及前缀使用较小的圆体。
+/// 预留宽度按各类最大内容计算，避免比例数字变化推动相邻状态项。
 ///
 /// 宽度全部由本引擎静态测量(NSString/NSImage 实测 + 缓存),不依赖 GeometryReader,
 /// 与 ImageRenderer 快照管线兼容:快照宽度恒等于 totalWidth,状态项 length 恒定。
@@ -21,7 +20,7 @@ enum MenuBarMetricWidthEngine {
     // MARK: - 常量(与 `MenuBarMetricLabel` 渲染口径同源)
 
     /// 横排数值字号:与 `MenuBarMetricLabel` 横排字体一致,测量与渲染必须同源。
-    static let horizontalValueFontSize: CGFloat = 11
+    static let horizontalValueFontSize = NSFont.systemFontSize
 
     /// 尾部单位字形字号:比数字小一档,弱化单位、突出数字(iStat 式层次)。
     static let unitFontSize: CGFloat = 9
@@ -62,16 +61,15 @@ enum MenuBarMetricWidthEngine {
         }
     }
 
-    /// 横排字体(rounded + medium + 等宽数字):渲染由视图经 `Font(nsFont)` 桥接,
-    /// 与本引擎的测量共用同一 NSFont 实例,测量/渲染天然同源。
+    /// 横排正文与 SwiftUI 默认正文保持一致，测量、菜单栏和预览共用同一字体。
     static let horizontalValueFont: NSFont =
-        roundedMeasuringFont(size: horizontalValueFontSize, weight: .medium, monospacedDigit: true)
+        NSFont.systemFont(ofSize: horizontalValueFontSize)
 
     /// 横排文字前缀字体:比数字小一号，让数值成为第一眼焦点。
     static let horizontalTextPrefixFont: NSFont =
         roundedMeasuringFont(size: horizontalTextPrefixFontSize, weight: .medium, monospacedDigit: false)
 
-    /// 尾部单位字形字体:与数值同族同字重、小一号。
+    /// 横排单位使用小号圆体，和正文数字共用基线。
     static let unitFont: NSFont =
         roundedMeasuringFont(size: unitFontSize, weight: .medium, monospacedDigit: true)
 
@@ -158,7 +156,7 @@ enum MenuBarMetricWidthEngine {
     private static let commonValueWidths: [MenuBarMetricKind: CGFloat] =
         commonValues.mapValues { ceil(measuredValueWidth(of: $0)) + 0.5 }
 
-    /// 各指标横排预留的「最宽可能值」:等宽数字下同位数任意值与样本等宽。
+    /// 各指标的宽值样本，容量和网速需覆盖三位数字及较宽的单位。
     /// 格内实际值与预留值的差 = 该格富余,由布局均摊为间距,不再常驻挂在边缘。
     private static let reservedValues: [MenuBarMetricKind: String] = [
         .cpuUsage: "100%",
@@ -318,9 +316,7 @@ enum MenuBarMetricWidthEngine {
         return width
     }
 
-    /// 与显示字体同为 rounded 设计的测量字体:rounded 的数字字形略宽,若用非 rounded
-    /// 字体测量会系统性偏小,定宽框在取整边界上放不下实际渲染结果,数值偶发被截断
-    /// 成「9…」(温度尤其明显)。横排与紧凑模式的测量共用此实现。
+    /// 圆体数字与普通系统字体的字宽不同，单位和紧凑布局均需使用实际绘制字体测量。
     static func roundedMeasuringFont(size: CGFloat, weight: NSFont.Weight, monospacedDigit: Bool) -> NSFont {
         let base = monospacedDigit
             ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)

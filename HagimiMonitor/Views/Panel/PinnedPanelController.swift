@@ -7,6 +7,7 @@ import SwiftUI
 nonisolated private final class PinnedPanelCleanupBox: @unchecked Sendable {
     private var localEventMonitor: Any?
     private var globalEventMonitor: Any?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
     private weak var panel: NSPanel?
     private weak var store: MonitorStore?
 
@@ -15,7 +16,12 @@ nonisolated private final class PinnedPanelCleanupBox: @unchecked Sendable {
         globalEventMonitor = global
     }
 
-    func setContext(panel: NSPanel, store: MonitorStore) {
+    func setMemoryPressureSource(_ source: DispatchSourceMemoryPressure?) {
+        memoryPressureSource?.cancel()
+        memoryPressureSource = source
+    }
+
+    func setContext(panel: NSPanel?, store: MonitorStore) {
         self.panel = panel
         self.store = store
     }
@@ -23,10 +29,12 @@ nonisolated private final class PinnedPanelCleanupBox: @unchecked Sendable {
     deinit {
         let local = localEventMonitor
         let global = globalEventMonitor
+        let memoryPressure = memoryPressureSource
         let p = panel
         let s = store
 
         let cleanup = { @MainActor in
+            memoryPressure?.cancel()
             if let local { NSEvent.removeMonitor(local) }
             if let global { NSEvent.removeMonitor(global) }
             if let p, p.isVisible, let s {
@@ -56,7 +64,7 @@ final class PinnedPanelController: NSObject, NSWindowDelegate {
     private let store: MonitorStore
     private let openSettingsAction: (SettingsTab?) -> Void
 
-    private let panel: NSPanel
+    private var panel: NSPanel?
     private let presentation = QuickPanelPresentation()
     private var hostingView: NSHostingView<AnyView>?
     private var cancellables = Set<AnyCancellable>()
@@ -69,56 +77,72 @@ final class PinnedPanelController: NSObject, NSWindowDelegate {
     /// 面板外框圆角:与 FluidPanelController 一致(panelCornerRadius)。
     private static let panelCornerRadius = CGFloat(MonitorConstants.panelCornerRadius)
 
-    init(store: MonitorStore, openSettings: @escaping (SettingsTab?) -> Void) {
+    init(
+        store: MonitorStore,
+        openSettings: @escaping (SettingsTab?) -> Void
+    ) {
         self.store = store
         self.openSettingsAction = openSettings
         panelRefreshGate = PanelRefreshGate(store: store)
 
-        panel = NativePanelWindow(
-            contentRect: CGRect(x: 0, y: 0, width: MonitorConstants.panelIdealWidth, height: 200),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-
         super.init()
 
-        configurePanel()
-        cleanupBox.setContext(panel: panel, store: store)
         presentation.configure(
             togglePin: { [weak self] in self?.togglePin() },
             close: { [weak self] in self?.hide(resetPin: true) }
         )
         installEventMonitor()
+        installMemoryPressureMonitor()
+    }
 
+    private func installMemoryPressureMonitor() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.teardownPanelIfIdle()
+            }
+        }
+        source.resume()
+        cleanupBox.setMemoryPressureSource(source)
     }
 
     // MARK: - Setup
 
-    private func configurePanel() {
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.animationBehavior = .none
+    @discardableResult
+    private func ensurePanelLoaded() -> NSPanel {
+        if let panel, hostingView != nil {
+            return panel
+        }
+
+        let newPanel = NativePanelWindow(
+            contentRect: CGRect(x: 0, y: 0, width: MonitorConstants.panelIdealWidth, height: 200),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        newPanel.isOpaque = false
+        newPanel.backgroundColor = .clear
+        newPanel.hasShadow = false
+        newPanel.animationBehavior = .none
         // 仅当前桌面显示,不跟随 Spaces 切换。
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.allowsToolTipsWhenApplicationIsInactive = true
-        panel.delegate = self
-        panel.autorecalculatesKeyViewLoop = true
+        newPanel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        newPanel.isReleasedWhenClosed = false
+        newPanel.hidesOnDeactivate = false
+        newPanel.allowsToolTipsWhenApplicationIsInactive = true
+        newPanel.delegate = self
+        newPanel.autorecalculatesKeyViewLoop = true
 
         // 隐藏标题栏,做出无边框外观。
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.standardWindowButton(.closeButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
+        newPanel.titleVisibility = .hidden
+        newPanel.titlebarAppearsTransparent = true
+        newPanel.standardWindowButton(.closeButton)?.isHidden = true
+        newPanel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        newPanel.standardWindowButton(.zoomButton)?.isHidden = true
 
         // 窗口底座宿主：由 CompatiblePanelGlassHost 提供跨版本兼容背景（Liquid Glass / popover 毛玻璃），
         // 内部行卡片严格保持 withinWindow 材质。
         let glassHost = CompatiblePanelGlassHost(cornerRadius: Self.panelCornerRadius)
-        panel.contentView = glassHost
+        newPanel.contentView = glassHost
 
         let root = MonitorPanelView(store: store, refreshGate: panelRefreshGate, quickPanelPresentation: presentation)
             .environment(\.fluidOpenSettings, OpenSettingsActionKey.Action { [weak self] tab in
@@ -138,22 +162,47 @@ final class PinnedPanelController: NSObject, NSWindowDelegate {
         hosting.layer?.masksToBounds = false
         glassHost.setHostingView(hosting)
 
+        panel = newPanel
         hostingView = hosting
+        cleanupBox.setContext(panel: newPanel, store: store)
 
         // 用内容固有尺寸初始化窗口大小。
         hosting.layoutSubtreeIfNeeded()
         let intrinsic = hosting.intrinsicContentSize
         if intrinsic.width > 1, intrinsic.height > 1 {
-            panel.setContentSize(intrinsic)
+            newPanel.setContentSize(intrinsic)
         }
 
         updatePresentationMode()
+        return newPanel
+    }
+
+    /// 正常关闭保留宿主和几何，只有系统内存压力下才卸载未钉住的隐藏窗口。
+    private func teardownPanelIfIdle() {
+        guard !presentation.isPinned, !awaitingGeometry, panel?.isVisible != true, let panel else { return }
+        panelMotion?.suspend()
+        panelMotion?.resetForHiddenPanel = nil
+        panelMotion?.onMotionFrame = nil
+        panelMotion?.submissionAdapter = nil
+        panelMotion = nil
+        (panel as? NativePanelWindow)?.escapeAction = nil
+        (panel as? NativePanelWindow)?.cancelPointerFocusReset = nil
+        panel.delegate = nil
+        panel.orderOut(nil)
+        hostingView?.removeFromSuperview()
+        hostingView = nil
+        panel.contentView = nil
+        panel.close()
+        self.panel = nil
+        cleanupBox.setContext(panel: nil, store: store)
+        panelRefreshGate.close()
+        MemoryReclaim.trimAfterTeardown()
     }
 
     private func installEventMonitor() {
         let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self, event.window !== self.panel else { return event }
-            guard !QuickToolsStore.shared.popoverPresenter.contains(event.window, from: self.panel) else {
+            guard let self, let panel = self.panel, panel.isVisible, event.window !== panel else { return event }
+            guard !QuickToolsStore.shared.popoverPresenter.contains(event.window, from: panel) else {
                 return event
             }
             self.dismissIfTransient()
@@ -169,6 +218,7 @@ final class PinnedPanelController: NSObject, NSWindowDelegate {
     }
 
     private func updatePresentationMode() {
+        guard let panel else { return }
         let isPinned = presentation.isPinned
         panel.isMovable = true
         panel.isMovableByWindowBackground = true
@@ -187,7 +237,7 @@ final class PinnedPanelController: NSObject, NSWindowDelegate {
 
     private func dismissIfTransient() {
         #if DEBUG
-        PanelUXAcceptanceProbe.record("quick.outside", visible: panel.isVisible, pinned: presentation.isPinned)
+        PanelUXAcceptanceProbe.record("quick.outside", visible: panel?.isVisible == true, pinned: presentation.isPinned)
         #endif
         guard !presentation.isPinned else { return }
         hide(resetPin: false)
@@ -197,6 +247,7 @@ final class PinnedPanelController: NSObject, NSWindowDelegate {
 
     /// 显示快捷键面板。每次呼出都从普通状态开始。
     func show() {
+        let panel = ensurePanelLoaded()
         guard !panel.isVisible else { return }
         // 开闸补发:隐藏期冻结的视图树先追平 store 当前值,
         // 随后的强制布局/测量才带最新数据。
@@ -264,7 +315,7 @@ final class PinnedPanelController: NSObject, NSWindowDelegate {
         panel.ignoresMouseEvents = false
         panel.alphaValue = 1
         panel.orderFrontRegardless()
-panelMotion?.nativeLayer.panelDidShow()
+        panelMotion?.nativeLayer.panelDidShow()
 
         store.panelDidAppear(.pinned)
         #if DEBUG
@@ -274,18 +325,19 @@ panelMotion?.nativeLayer.panelDidShow()
 
     /// 隐藏快捷键面板；关闭后重置为普通状态。
     func hide(resetPin: Bool = true) {
+        guard let panel else { return }
         let tools = QuickToolsStore.shared.popoverPresenter
         if tools.isPresented(from: panel) { tools.dismiss() }
         if awaitingGeometry {
             awaitingGeometry = false
             panelMotion?.suspend()
-panel.orderOut(nil)
+            panel.orderOut(nil)
             panelRefreshGate.close()
             return
         }
         guard panel.isVisible else { return }
         panelMotion?.suspend()
-panel.orderOut(nil)
+        panel.orderOut(nil)
         panelMotion?.resetForHiddenPanel?()
         #if DEBUG
         PanelUXAcceptanceProbe.record("quick.hide", visible: panel.isVisible, pinned: presentation.isPinned)
@@ -302,7 +354,7 @@ panel.orderOut(nil)
 
     /// 切换快捷键面板显隐。
     func toggle() {
-        if panel.isVisible || awaitingGeometry {
+        if panel?.isVisible == true || awaitingGeometry {
             hide(resetPin: true)
         } else {
             show()
@@ -311,13 +363,19 @@ panel.orderOut(nil)
 
     /// 面板是否可见。
     var isVisible: Bool {
-        panel.isVisible
+        panel?.isVisible == true && !awaitingGeometry
     }
 
-
+    #if DEBUG
+    var isPanelLoadedForTesting: Bool { panel != nil && hostingView != nil }
+    var panelForTesting: NSPanel? { panel }
+    var hostingViewForTesting: NSView? { hostingView }
+    func teardownPanelForTesting() { teardownPanelIfIdle() }
+    #endif
 
     /// 确保面板在可见屏幕范围内。若不与任何屏幕相交,回收到主屏。
     private func ensureOnScreen() {
+        guard let panel else { return }
         let panelFrame = panel.frame
         var isOnScreen = false
         for screen in NSScreen.screens {
@@ -353,12 +411,16 @@ panel.orderOut(nil)
     // MARK: - NSWindowDelegate
 
     nonisolated func windowDidMove(_ notification: Notification) {
+        guard let movedWindow = notification.object as? NSWindow else { return }
         MainActor.assumeIsolated {
+            // 首次测量使用透明的临时窗口，不能用它的居中位置覆盖用户拖动的位置。
+            guard let panel, movedWindow === panel,
+                  panel.isVisible, !awaitingGeometry else { return }
             var origin = panel.frame.origin
 
-                origin.x += MonitorConstants.panelNativeShadowInset
-                origin.y = panel.frame.maxY - MonitorConstants.panelNativeShadowInset
-                    - (panelMotion?.nativeLayer.sample(at: CACurrentMediaTime())?.frame.windowContentSize.height ?? panel.frame.height)
+            origin.x += MonitorConstants.panelNativeShadowInset
+            origin.y = panel.frame.maxY - MonitorConstants.panelNativeShadowInset
+                - (panelMotion?.nativeLayer.sample(at: CACurrentMediaTime())?.frame.windowContentSize.height ?? panel.frame.height)
 
             store.settings.savePinnedPanelOrigin(origin)
         }
@@ -368,9 +430,9 @@ panel.orderOut(nil)
         MainActor.assumeIsolated {
             // 等待 AppKit 完成 key 窗口交接，再判断是否移入所属子浮层。
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.panel.isVisible, !self.panel.isKeyWindow else { return }
+                guard let self, let panel = self.panel, panel.isVisible, !panel.isKeyWindow else { return }
                 let tools = QuickToolsStore.shared.popoverPresenter
-                guard !tools.contains(NSApp.keyWindow, from: self.panel) else { return }
+                guard !tools.contains(NSApp.keyWindow, from: panel) else { return }
                 self.dismissIfTransient()
             }
         }
@@ -409,7 +471,7 @@ final class QuickPanelPresentation: ObservableObject {
 
 
 extension PinnedPanelController: PanelWindowSubmissionAdapter {
-    var isWindowUnoccluded: Bool { panel.isVisible && panel.occlusionState.contains(.visible) }
+    var isWindowUnoccluded: Bool { panel?.isVisible == true && panel?.occlusionState.contains(.visible) == true }
     func bindMotion(_ motion: SingleHostMotionCoordinator) {
         panelMotion = motion
         if motion.currentFrame != nil { geometryDidPrepare() }
@@ -417,10 +479,11 @@ extension PinnedPanelController: PanelWindowSubmissionAdapter {
     func geometryDidPrepare() {
         guard awaitingGeometry else { return }
         awaitingGeometry = false
-panel.orderOut(nil)
+        panel?.orderOut(nil)
         show()
     }
     func submitWindowFrame(size: CGSize, frameID: UInt) {
+        guard let panel else { return }
         var frame = panel.frame
         let top = frame.maxY
         // fullSizeContentView 的宿主覆盖整个 frame，内容高度已包含标题栏区域。
@@ -428,6 +491,6 @@ panel.orderOut(nil)
         frame.origin.y = top - frame.height
         panel.setFrame(frame, display: false, animate: false)
     }
-    func currentScreen() -> NSScreen? { NativePanelMotionMode.testScreen ?? panel.screen }
+    func currentScreen() -> NSScreen? { NativePanelMotionMode.testScreen ?? panel?.screen }
     func completePresentationLayout() { hostingView?.layoutSubtreeIfNeeded() }
 }

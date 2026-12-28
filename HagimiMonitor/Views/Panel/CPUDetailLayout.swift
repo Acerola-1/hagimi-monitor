@@ -107,6 +107,8 @@ nonisolated enum CPUUsageGroup {
 struct CPUUsageStrip: View {
     let metrics: [MonitorMetric]
     let theme: MonitorPanelTheme
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func tint(_ id: String) -> Color {
         switch id {
@@ -126,6 +128,7 @@ struct CPUUsageStrip: View {
                                 .frame(width: proxy.size.width * shares[i])
                         }
                     }
+                    .animation(isEnabled && !reduceMotion ? .easeOut(duration: 0.3) : nil, value: shares)
                 } else {
                     Rectangle().fill(theme.trackFill)
                 }

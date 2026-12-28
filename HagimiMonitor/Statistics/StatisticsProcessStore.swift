@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 import OSLog
 import SQLite3
 import SwiftData
@@ -580,7 +581,11 @@ nonisolated final class StatisticsProcessStore: @unchecked Sendable {
     }
 
     private static func iconPixels(_ data: Data) -> Int {
-        NSBitmapImageRep(data: data)?.pixelsWide ?? 0
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return 0
+        }
+        return (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
     }
 
     private func iconPNGLocked(for name: String) -> Data? {

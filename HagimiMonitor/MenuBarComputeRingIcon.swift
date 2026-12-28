@@ -8,13 +8,10 @@ enum MenuBarComputeRingIcon {
 
     /// 内部锁，确保并发请求同一个 bucket 时只绘制一次并安全缓存
     private static let lock = NSLock()
-    private static let cache: NSCache<NSNumber, NSImage> = {
-        let cache = NSCache<NSNumber, NSImage>()
-        // 回落余量使同一负载桶可能呈现不同中心颜色，档位参与缓存键。
-        // 保留最近负载区间及两种外观，避免升降过程中反复淘汰、重绘。
-        cache.countLimit = 300
-        return cache
-    }()
+    /// 仅保留最近少量负载档位：单张 21×21 图在 Apple Silicon 上仍按 VM 页对齐缓存，
+    /// 限制条目数可防止长时间运行后累积大量 CGImage/CA::Render::Image。
+    static let maxCacheEntries = 12
+    private static var cacheEntries: [(key: Int, image: NSImage)] = []
 
     private static func loadBucket(for load: Double) -> Int {
         Int(min(100.0, max(0.0, load)).rounded())
@@ -27,11 +24,11 @@ enum MenuBarComputeRingIcon {
         increaseContrast: Bool,
         showsAlert: Bool,
         showsHUDBadge: Bool
-    ) -> NSNumber {
+    ) -> Int {
         // 告警红点（右上）与 HUD 紫菱（右下）可同时存在，按 2 位标志组合编码。
         let badge = (showsAlert ? 1 : 0) | (showsHUDBadge ? 2 : 0)
         let appearanceSlot = (darkMode ? 1 : 0) + (increaseContrast ? 2 : 0)
-        return NSNumber(value: ((loadBucket * 3 + coreLevel.rawValue) * 4 + appearanceSlot) * 4 + badge)
+        return ((loadBucket * 3 + coreLevel.rawValue) * 4 + appearanceSlot) * 4 + badge
     }
 
     static func image(
@@ -54,7 +51,7 @@ enum MenuBarComputeRingIcon {
             showsHUDBadge: showsHUDBadge
         )
         lock.lock()
-        if let cached = cache.object(forKey: key) {
+        if let cached = cachedImageLocked(forKey: key) {
             lock.unlock()
             return cached
         }
@@ -89,19 +86,44 @@ enum MenuBarComputeRingIcon {
         image.isTemplate = false
 
         lock.lock()
-        if let existing = cache.object(forKey: key) {
+        if let existing = cachedImageLocked(forKey: key) {
             lock.unlock()
             return existing
         }
-        cache.setObject(image, forKey: key)
+        storeImageLocked(image, forKey: key)
         lock.unlock()
         return image
     }
 
+    private static func cachedImageLocked(forKey key: Int) -> NSImage? {
+        guard let index = cacheEntries.firstIndex(where: { $0.key == key }) else {
+            return nil
+        }
+        let entry = cacheEntries.remove(at: index)
+        cacheEntries.insert(entry, at: 0)
+        return entry.image
+    }
+
+    private static func storeImageLocked(_ image: NSImage, forKey key: Int) {
+        if let index = cacheEntries.firstIndex(where: { $0.key == key }) {
+            cacheEntries.remove(at: index)
+        }
+        cacheEntries.insert((key: key, image: image), at: 0)
+        if cacheEntries.count > maxCacheEntries {
+            cacheEntries.removeLast(cacheEntries.count - maxCacheEntries)
+        }
+    }
+
     #if DEBUG
+    static var cachedCountForTesting: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return cacheEntries.count
+    }
+
     static func clearCacheForTesting() {
         lock.lock()
-        cache.removeAllObjects()
+        cacheEntries.removeAll()
         lock.unlock()
     }
     #endif

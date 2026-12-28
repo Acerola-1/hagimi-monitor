@@ -30,13 +30,19 @@ enum SettingsWindowPresenter {
         fixedWidth: fixedWidth
     )
 
-    /// 窗口关闭时的清理处理:置空静态持有的窗口与订阅,允许视图树与图表资源被释放回收。
+    /// 窗口关闭时的清理处理:显式拆离视图控制器与代理后再置空静态引用，允许视图树与图表资源被回收。
     @MainActor
     static func handleWindowClose() {
         themeCancellable?.cancel()
         themeCancellable = nil
+        if let window = settingsWindow {
+            window.delegate = nil
+            window.contentViewController = nil
+            window.contentView = nil
+        }
         settingsWindow = nil
         pendingTab = nil
+        MemoryReclaim.trimAfterTeardown()
     }
 
     /// 关闭设置窗口（若已打开）。

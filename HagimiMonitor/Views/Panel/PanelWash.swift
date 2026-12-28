@@ -1,9 +1,20 @@
 import SwiftUI
 
-/// 两种外观分别预渲染一次，下层位图与原生轮廓共享裁剪。
+/// 按当前外观懒生成低分辨率渐变网格并缓存单份，交由图层线性插值放大。
 @MainActor enum PanelWash {
-    static let night = image(dark: true)
-    static let day = image(dark: false)
+    private static var cached: (dark: Bool, image: CGImage?)?
+    static var night: CGImage? { cachedImage(dark: true) }
+    static var day: CGImage? { cachedImage(dark: false) }
+
+    private static func cachedImage(dark: Bool) -> CGImage? {
+        if let cached, cached.dark == dark {
+            return cached.image
+        }
+        let generated = image(dark: dark)
+        cached = (dark: dark, image: generated)
+        return generated
+    }
+
     static func image(dark: Bool) -> CGImage? {
         let grid = dark ? [
             0x2A2739,0x2E2642,0x32244B,0x32264B,0x2D273F,
@@ -20,7 +31,7 @@ import SwiftUI
             0xD6D6F6,0xD9CFF9,0xE5CEF7,0xEBCBF2,0xEECEE7,
             0xD8DAF4,0xD5D6F6,0xDED4F5,0xE6D4F2,0xEAD6ED
         ]
-        let w = 340, h = 420
+        let w = 40, h = 50
         var rgba = [UInt8](repeating: 255, count: w * h * 4)
         for y in 0..<h {
             let v = Double(y) * 5 / Double(h)

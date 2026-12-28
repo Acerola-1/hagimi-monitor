@@ -7,12 +7,22 @@ enum RowHeaderPillMetrics {
     static let height: CGFloat = 30
     static let labelFont = NSFont.systemFont(ofSize: 10, weight: .regular)
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+    static let enamelLabelFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
+    static let enamelValueFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
     static let horizontalPadding: CGFloat = 5
     static let valueWidth = width - 2 * horizontalPadding
     static let verticalPadding = (MonitorConstants.panelRowHeaderHeight - height) / 2
     /// 右缘与上下留白等距。
     static let trailingPadding = verticalPadding
     static let spacing: CGFloat = 6
+
+    static func labelFont(for style: PanelStyle) -> NSFont {
+        style == .enamel ? enamelLabelFont : labelFont
+    }
+
+    static func valueFont(for style: PanelStyle) -> NSFont {
+        style == .enamel ? enamelValueFont : valueFont
+    }
 }
 
 struct MetricLabelPill: View {
@@ -23,11 +33,11 @@ struct MetricLabelPill: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(title)
-                .font(Font(RowHeaderPillMetrics.labelFont))
+                .font(Font(RowHeaderPillMetrics.labelFont(for: theme.palette.style)))
                 .foregroundStyle(theme.captionText)
                 .fixedSize()
             Text(value)
-                .font(Font(RowHeaderPillMetrics.valueFont))
+                .font(Font(RowHeaderPillMetrics.valueFont(for: theme.palette.style)))
                 .foregroundStyle(theme.valueText)
                 .fixedSize()
         }

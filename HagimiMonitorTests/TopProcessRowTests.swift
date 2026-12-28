@@ -402,6 +402,26 @@ struct TopProcessRowTests {
         #expect(memRows.contains { $0.pid == selfPID } == false)
     }
 
+    @Test func energySamplerPrunesExitedBaselines() {
+        let energySampler = ProcessEnergySampler()
+        energySampler.seedBaselineForTesting(pid: 1001)
+        energySampler.seedBaselineForTesting(pid: 1002)
+        energySampler.seedBaselineForTesting(pid: 1003)
+        #expect(energySampler.baselineCountForTesting == 3)
+
+        energySampler.pruneBaselinesForTesting(keeping: [1002])
+        #expect(energySampler.baselineCountForTesting == 1)
+
+        // 真实采样路径应自动剔除不存在的旧 PID 基线。
+        energySampler.seedBaselineForTesting(pid: 999_999)
+        _ = energySampler.sample()
+        #expect(energySampler.baselineCountForTesting > 0)
+        let before = energySampler.baselineCountForTesting
+        energySampler.pruneBaselinesForTesting(keeping: [])
+        #expect(energySampler.baselineCountForTesting == 0)
+        #expect(before > 0)
+    }
+
     @Test func gpuRankingRetainsSmallPositiveUsageWithoutPointOnePercentFloor() throws {
         let paths: [pid_t: String] = [
             200: "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",

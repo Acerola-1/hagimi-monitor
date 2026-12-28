@@ -1,3 +1,6 @@
 # 认可 Demo 的源码及原始日志以登记哈希识别，保留其原始字节内容。
 prototypes/panel-motion-demo/install_native_cpu.py -whitespace
 prototypes/panel-motion-demo/reference/evidence/*.log -whitespace
+
+# 统一差异格式用一个空格标记空白上下文行，保留复测补丁原文。
+reports/2026-12-02-performance-audit/scripts/experimental*.patch whitespace=-blank-at-eol

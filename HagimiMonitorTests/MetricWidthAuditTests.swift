@@ -167,7 +167,6 @@ struct MetricWidthAuditTests {
     /// 带标签胶囊把整行宽度留给读数，网络速率与电源功率都不依赖缩放或截断。
     @Test func pillsFitHeaderPillBudget() {
         let availableTextWidth = RowHeaderPillMetrics.width - 2 * RowHeaderPillMetrics.horizontalPadding
-        let pillFont = RowHeaderPillMetrics.valueFont
 
         let worstTexts = [
             "1024 KB/s",
@@ -183,22 +182,29 @@ struct MetricWidthAuditTests {
             "0 W"
         ]
 
-        for text in worstTexts {
-            let textWidth = width(text, font: pillFont)
-            #expect(textWidth <= availableTextWidth, "胶囊文本 \(text) 宽度 \(textWidth) 超过预算 \(availableTextWidth)")
+        for style in [PanelStyle.jetBrains, .enamel] {
+            let pillFont = RowHeaderPillMetrics.valueFont(for: style)
+            for text in worstTexts {
+                let textWidth = width(text, font: pillFont)
+                #expect(textWidth <= availableTextWidth, "主题 \(style.rawValue) 胶囊文本 \(text) 宽度 \(textWidth) 超过预算 \(availableTextWidth)")
+            }
         }
     }
 
     @Test @MainActor func labeledHeaderPillsFitWithoutScaling() throws {
         let budget = RowHeaderPillMetrics.width - 2 * RowHeaderPillMetrics.horizontalPadding
-        for language in languages {
-            for key in ["panel.power.input", "panel.power.load", "panel.network.upload", "panel.network.download"] {
-                let label = try localized(key, language)
-                #expect(width(label, font: RowHeaderPillMetrics.labelFont) <= budget)
+        for style in [PanelStyle.jetBrains, .enamel] {
+            let labelFont = RowHeaderPillMetrics.labelFont(for: style)
+            let valueFont = RowHeaderPillMetrics.valueFont(for: style)
+            for language in languages {
+                for key in ["panel.power.input", "panel.power.load", "panel.network.upload", "panel.network.download"] {
+                    let label = try localized(key, language)
+                    #expect(width(label, font: labelFont) <= budget)
+                }
             }
-        }
-        for value in ["999.9 W", "188.0 W", "13.1 W", "—"] {
-            #expect(width(value, font: RowHeaderPillMetrics.valueFont) <= budget)
+            for value in ["999.9 W", "188.0 W", "13.1 W", "—"] {
+                #expect(width(value, font: valueFont) <= budget)
+            }
         }
     }
 

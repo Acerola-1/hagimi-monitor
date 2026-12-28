@@ -296,6 +296,7 @@ struct MenuBarBadgePresentationTests {
         let withoutHUD = MenuBarMetricsRenderKey(
             items: items,
             isDark: false,
+            increaseContrast: false,
             layout: .icon,
             scale: 2,
             badge: .init(showsAlert: false, showsHUDBadge: false)
@@ -303,6 +304,7 @@ struct MenuBarBadgePresentationTests {
         let withHUD = MenuBarMetricsRenderKey(
             items: items,
             isDark: false,
+            increaseContrast: false,
             layout: .icon,
             scale: 2,
             badge: .init(showsAlert: false, showsHUDBadge: true)

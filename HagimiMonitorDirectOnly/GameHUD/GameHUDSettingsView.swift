@@ -69,33 +69,32 @@ struct GameHUDSettingsView: View {
         SettingsGroup(String(localized: "gamehud.appearance.title")) {
             VStack(spacing: 0) {
                 SettingsRow(title: String(localized: "gamehud.settings.presentation-style")) {
-                    Picker(
-                        String(localized: "gamehud.settings.presentation-style"),
-                        selection: $settings.gameHUDPresentationStyle
-                    ) {
-                        Text(String(localized: "gamehud.style.top-strip")).tag(GameHUDPresentationStyle.topStrip)
-                        Text(String(localized: "gamehud.style.card")).tag(GameHUDPresentationStyle.card)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
+                    SettingsChoice(label: String(localized: "gamehud.settings.presentation-style"),
+                                   selection: $settings.gameHUDPresentationStyle, items: [.topStrip, .card],
+                                   title: { $0 == .topStrip ? String(localized: "gamehud.style.top-strip")
+                                                           : String(localized: "gamehud.style.card") })
                 }
 
                 if settings.gameHUDPresentationStyle == .card {
                     SettingsDivider()
                     SettingsRow(title: String(localized: "gamehud.settings.layout")) {
-                        Picker(
-                            String(localized: "gamehud.layout.side"),
-                            selection: $settings.gameHUDSidePreference
-                        ) {
-                            Text(String(localized: "gamehud.layout.top-left")).tag(GameHUDSide.topLeft)
-                            Text(String(localized: "gamehud.layout.top-right")).tag(GameHUDSide.topRight)
-                            Text(String(localized: "gamehud.layout.bottom-left")).tag(GameHUDSide.bottomLeft)
-                            Text(String(localized: "gamehud.layout.bottom-right")).tag(GameHUDSide.bottomRight)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .fixedSize()
+                        SettingsChoice(label: String(localized: "gamehud.layout.side"),
+                                       selection: $settings.gameHUDSidePreference, items: GameHUDSide.allCases,
+                                       title: { side in
+                            switch side {
+                            case .topLeft: String(localized: "gamehud.layout.top-left")
+                            case .topRight: String(localized: "gamehud.layout.top-right")
+                            case .bottomLeft: String(localized: "gamehud.layout.bottom-left")
+                            case .bottomRight: String(localized: "gamehud.layout.bottom-right")
+                            }
+                        }, symbol: { side in
+                            switch side {
+                            case .topLeft: "rectangle.inset.topleft.filled"
+                            case .topRight: "rectangle.inset.topright.filled"
+                            case .bottomLeft: "rectangle.inset.bottomleft.filled"
+                            case .bottomRight: "rectangle.inset.bottomright.filled"
+                            }
+                        })
                     }
                 }
 
@@ -307,18 +306,14 @@ struct GameHUDSettingsView: View {
         ) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    Picker(
-                        String(localized: "gamehud.games.title"),
-                        selection: $selectedListTab
-                    ) {
-                        Text(String(localized: "gamehud.list.tab.enabled \(enabledApps.count)"))
-                            .tag(GameHUDAppListTab.enabled)
-                        Text(String(localized: "gamehud.list.tab.excluded \(excludedApps.count)"))
-                            .tag(GameHUDAppListTab.excluded)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
+                    SettingsChoice(label: String(localized: "gamehud.games.title"),
+                                   selection: $selectedListTab, items: GameHUDAppListTab.allCases,
+                                   title: { tab in
+                        switch tab {
+                        case .enabled: String(localized: "gamehud.list.tab.enabled \(enabledApps.count)")
+                        case .excluded: String(localized: "gamehud.list.tab.excluded \(excludedApps.count)")
+                        }
+                    }, width: 210)
 
                     Spacer(minLength: 8)
 

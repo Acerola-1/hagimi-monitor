@@ -1,0 +1,30 @@
+{
+  "before": [
+    {
+      "source": "Layout: UnaryLayoutComputer<_FrameLayout>, gray, square.fill.text.grid.1x2, n/a, n/a",
+      "destination": "DynamicLayoutComputer<CoreRingFlowLayout>, gray, a.square, n/a, n/a",
+      "label": "Update",
+      "events": 7246
+    },
+    {
+      "source": "Layout: DynamicLayoutComputer<CoreRingFlowLayout>, gray, square.fill.text.grid.1x2, n/a, n/a",
+      "destination": "DynamicLayoutComputer<CoreRingFlowLayout>, gray, a.square, n/a, n/a",
+      "label": "Update",
+      "events": 364
+    }
+  ],
+  "after": [
+    {
+      "source": "Layout: UnaryLayoutComputer<_FrameLayout>, gray, square.fill.text.grid.1x2, n/a, n/a",
+      "destination": "DynamicLayoutComputer<CoreRingFlowLayout>, gray, a.square, n/a, n/a",
+      "label": "Update",
+      "events": 158
+    },
+    {
+      "source": "Layout: DynamicLayoutComputer<CoreRingFlowLayout>, gray, square.fill.text.grid.1x2, n/a, n/a",
+      "destination": "DynamicLayoutComputer<CoreRingFlowLayout>, gray, a.square, n/a, n/a",
+      "label": "Update",
+      "events": 8
+    }
+  ]
+}

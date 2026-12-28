@@ -186,6 +186,10 @@ Run tests:
 xcodebuild -project hagimi-monitor.xcodeproj -scheme HagimiMonitorDirect -configuration Debug test
 ```
 
+## Performance audits
+
+The [audit history](reports/README.md) lists reports, aggregate results, and scripts by date and topic. Keep raw recordings in the local `tmp/` directory.
+
 ## Star History
 
 <p align="center">

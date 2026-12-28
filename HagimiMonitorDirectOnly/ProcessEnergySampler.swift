@@ -50,7 +50,8 @@ nonisolated final class ProcessEnergySampler: @unchecked Sendable {
 
         var joinedWatts: [pid_t: Double] = [:]
         let parentIndex = ProcessParentIndex()
-        for pid in Self.allPids() {
+        let pids = Self.allPids()
+        for pid in pids {
             var info = rusage_info_current()
             let status = withUnsafeMutablePointer(to: &info) { pointer -> Int32 in
                 pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { raw in
@@ -90,8 +91,32 @@ nonisolated final class ProcessEnergySampler: @unchecked Sendable {
             joinedWatts[owner, default: 0] += watts
         }
 
+        // 裁剪已退出进程的基线，避免长期运行后字典随累计 PID 单调膨胀。
+        let livePids = Set(pids)
+        baselines = baselines.filter { livePids.contains($0.key) }
+
         return consumeLocked(joinedWatts: joinedWatts, at: uptime, excludedPID: excludedPID)
     }
+
+    #if DEBUG
+    var baselineCountForTesting: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return baselines.count
+    }
+
+    func seedBaselineForTesting(pid: pid_t, energyNJ: UInt64 = 10, startAbstime: UInt64 = 1, uptime: TimeInterval = 1) {
+        lock.lock()
+        defer { lock.unlock() }
+        baselines[pid] = Baseline(energyNJ: energyNJ, startAbstime: startAbstime, uptime: uptime)
+    }
+
+    func pruneBaselinesForTesting(keeping livePids: Set<pid_t>) {
+        lock.lock()
+        defer { lock.unlock() }
+        baselines = baselines.filter { livePids.contains($0.key) }
+    }
+    #endif
 
     /// 供单元测试直接推进平滑态与排行计算，不依赖真实系统进程表。
     func consume(

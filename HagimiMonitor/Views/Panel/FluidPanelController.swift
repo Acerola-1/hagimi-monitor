@@ -7,6 +7,7 @@ import SwiftUI
 nonisolated private final class PanelCleanupBox: @unchecked Sendable {
     private var autoTestTimer: Timer?
     private var frameProbeTimer: DispatchSourceTimer?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var localEventMonitor: Any?
     private var globalEventMonitor: Any?
     private var statusItem: NSStatusItem?
@@ -19,6 +20,11 @@ nonisolated private final class PanelCleanupBox: @unchecked Sendable {
     func setFrameProbeTimer(_ timer: DispatchSourceTimer?) {
         frameProbeTimer?.cancel()
         frameProbeTimer = timer
+    }
+
+    func setMemoryPressureSource(_ source: DispatchSourceMemoryPressure?) {
+        memoryPressureSource?.cancel()
+        memoryPressureSource = source
     }
 
     func setMonitors(local: Any?, global: Any?) {
@@ -37,6 +43,7 @@ nonisolated private final class PanelCleanupBox: @unchecked Sendable {
     deinit {
         let timer = autoTestTimer
         let frameProbe = frameProbeTimer
+        let memoryPressure = memoryPressureSource
         let local = localEventMonitor
         let global = globalEventMonitor
         let item = statusItem
@@ -48,6 +55,7 @@ nonisolated private final class PanelCleanupBox: @unchecked Sendable {
             }
             timer?.invalidate()
             frameProbe?.cancel()
+            memoryPressure?.cancel()
             if let local { NSEvent.removeMonitor(local) }
             if let global { NSEvent.removeMonitor(global) }
             if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -58,6 +66,7 @@ nonisolated private final class PanelCleanupBox: @unchecked Sendable {
                 }
                 timer?.invalidate()
                 frameProbe?.cancel()
+                memoryPressure?.cancel()
                 if let local { NSEvent.removeMonitor(local) }
                 if let global { NSEvent.removeMonitor(global) }
                 if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -104,6 +113,7 @@ enum FluidPanelStatusItemRoute: Equatable, Sendable {
 struct MenuBarMetricsRenderKey: Equatable {
     let items: [MenuBarMetricItem]
     let isDark: Bool
+    let increaseContrast: Bool
     let layout: MenuBarMetricLayoutStyle
     let scale: CGFloat
     let badge: MenuBarBadgePresentation
@@ -479,7 +489,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     private let openSettingsAction: @MainActor @Sendable (SettingsTab?) -> Void
 
     private let statusItem: NSStatusItem
-    private let panel: NSPanel
+    private var panel: NSPanel?
     private var hostingView: NSHostingView<AnyView>?
 
     /// 面板树观察侧门控:隐藏期冻结失效,呼出开闸补发一次(见 PanelRefreshGate)。
@@ -494,14 +504,14 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
 
     /// 指标(文本)模式下,上一次成功栅格化所用的关键输入。$modules 每秒发布(网络字节
     /// 几乎每秒都变),但格式化后的菜单栏指标文本往往不变;文字/外观/布局/scale/徽章
-    /// 全等时据此跳过 ImageRenderer 快照,消除「指标模式每秒重绘」这一常驻 CPU 热点。
+    /// 全等时据此跳过重绘,消除「指标模式每秒重绘」这一常驻 CPU 热点。
     private var lastMetricsRenderKey: MenuBarMetricsRenderKey?
     private var statusHoverTooltipController: StatusItemHoverTooltipController?
     private var lastAccessibilitySummary: MenuBarStatusSummary?
 
     private var shouldShowStatusItemToolTip: Bool {
         FluidPanelStatusItemToolTipPolicy.shouldShow(
-            panelIsVisible: panel.isVisible,
+            panelIsVisible: panel?.isVisible == true,
             awaitingGeometry: awaitingGeometry,
             dismissalInProgress: dismissalInProgress
         )
@@ -533,23 +543,26 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
-        panel = NativePanelWindow(
-            contentRect: CGRect(x: 0, y: 0, width: MonitorConstants.panelIdealWidth, height: 200),
-            // 对齐 FluidMenuBarExtra:保留 `.titled` 使窗口行为与系统面板一致
-            // (边框尺寸/圆角裁剪),再用 `.fullSizeContentView` + 隐藏标题栏
-            // 做出无边框外观。
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-
         super.init()
 
-        configurePanel()
+        // 主面板在启动时准备好几何，首次点击无需同步挂载视图树。
+        ensurePanelLoaded()
         configureStatusItem()
         cleanupBox.setStatusItem(statusItem)
         installEventMonitors()
+        installMemoryPressureMonitor()
         if contentScope == .systemMonitor { startAutoTestIfNeeded() }
+    }
+
+    private func installMemoryPressureMonitor() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.teardownPanelIfIdle()
+            }
+        }
+        source.resume()
+        cleanupBox.setMemoryPressureSource(source)
     }
 
     private var autoTestRemaining = 0
@@ -561,6 +574,13 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
               let interval = TimeInterval(parts[0]), interval > 0.5,
               let count = Int(parts[1]), count > 0 else { return }
         autoTestRemaining = count
+        // 调试自动测试:启动 0.5s 后自动呼出面板(无需人工点击状态栏)。
+        if NativePanelMotionMode.testHost != "pinned" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, self.panel?.isVisible != true else { return }
+                self.showPanel()
+            }
+        }
         let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] timer in
             var shouldStop = false
             MainActor.assumeIsolated {
@@ -605,33 +625,47 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
 
     // MARK: - Setup
 
-    private func configurePanel() {
-        panel.isMovable = false
-        panel.isMovableByWindowBackground = false
-        panel.isFloatingPanel = true
-        panel.level = .statusBar
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.animationBehavior = .none
-        panel.collectionBehavior = [.stationary, .moveToActiveSpace, .fullScreenAuxiliary]
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.allowsToolTipsWhenApplicationIsInactive = true
-        panel.delegate = self
-        panel.autorecalculatesKeyViewLoop = true
+    @discardableResult
+    private func ensurePanelLoaded() -> NSPanel {
+        if let panel, hostingView != nil {
+            return panel
+        }
+
+        let newPanel = NativePanelWindow(
+            contentRect: CGRect(x: 0, y: 0, width: MonitorConstants.panelIdealWidth, height: 200),
+            // 对齐 FluidMenuBarExtra:保留 `.titled` 使窗口行为与系统面板一致
+            // (边框尺寸/圆角裁剪),再用 `.fullSizeContentView` + 隐藏标题栏
+            // 做出无边框外观。
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        newPanel.isMovable = false
+        newPanel.isMovableByWindowBackground = false
+        newPanel.isFloatingPanel = true
+        newPanel.level = .statusBar
+        newPanel.isOpaque = false
+        newPanel.backgroundColor = .clear
+        newPanel.hasShadow = false
+        newPanel.animationBehavior = .none
+        newPanel.collectionBehavior = [.stationary, .moveToActiveSpace, .fullScreenAuxiliary]
+        newPanel.isReleasedWhenClosed = false
+        newPanel.hidesOnDeactivate = false
+        newPanel.allowsToolTipsWhenApplicationIsInactive = true
+        newPanel.delegate = self
+        newPanel.autorecalculatesKeyViewLoop = true
 
         // 隐藏标题栏,做出无边框外观(保留 `.titled` 的窗口行为)。
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.standardWindowButton(.closeButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
+        newPanel.titleVisibility = .hidden
+        newPanel.titlebarAppearsTransparent = true
+        newPanel.standardWindowButton(.closeButton)?.isHidden = true
+        newPanel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        newPanel.standardWindowButton(.zoomButton)?.isHidden = true
 
         // 窗口底座宿主：由 CompatiblePanelGlassHost 提供跨版本兼容背景（Liquid Glass / popover 毛玻璃），
         // 内部行卡片严格保持 withinWindow 材质。
         let glassHost = CompatiblePanelGlassHost(cornerRadius: Self.panelCornerRadius)
-        panel.contentView = glassHost
+        newPanel.contentView = glassHost
 
         // 面板内容:MonitorPanelView 通过自定义环境键获取 openSettings 闭包与内容高度上限。
         let root = FluidPanelRootView(store: store, refreshGate: panelRefreshGate, metrics: layoutMetrics,
@@ -651,23 +685,38 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         hosting.layer?.masksToBounds = false
         glassHost.setHostingView(hosting)
 
+        panel = newPanel
         hostingView = hosting
 
         // 用内容固有尺寸初始化窗口大小(对齐 FluidMenuBarExtra)。避免首帧为默认 200 高。
         hosting.layoutSubtreeIfNeeded()
         let intrinsic = hosting.intrinsicContentSize
         if intrinsic.width > 1, intrinsic.height > 1 {
-            panel.setContentSize(intrinsic)
+            newPanel.setContentSize(intrinsic)
         }
+        return newPanel
+    }
 
-        // 调试自动测试:启动 0.5s 后自动呼出面板(无需人工点击状态栏)。
-        if contentScope == .systemMonitor, ProcessInfo.processInfo.environment["HAGIMI_PANEL_AUTOTEST"] != nil,
-           NativePanelMotionMode.testHost != "pinned" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                guard let self, !self.panel.isVisible else { return }
-                self.showPanel()
-            }
-        }
+    /// 正常关闭保留宿主和几何，只有系统内存压力或入口停用才卸载隐藏窗口。
+    private func teardownPanelIfIdle() {
+        guard !awaitingGeometry, !dismissalInProgress, panel?.isVisible != true, let panel else { return }
+        panelMotion?.suspend()
+        panelMotion?.resetForHiddenPanel = nil
+        panelMotion?.onMotionFrame = nil
+        panelMotion?.submissionAdapter = nil
+        panelMotion = nil
+        (panel as? NativePanelWindow)?.escapeAction = nil
+        (panel as? NativePanelWindow)?.cancelPointerFocusReset = nil
+        panel.delegate = nil
+        if panel.isKeyWindow { panel.resignKey() }
+        panel.orderOut(nil)
+        hostingView?.removeFromSuperview()
+        hostingView = nil
+        panel.contentView = nil
+        panel.close()
+        self.panel = nil
+        panelRefreshGate.close()
+        MemoryReclaim.trimAfterTeardown()
     }
 
     private func configureStatusItem() {
@@ -845,7 +894,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
 
         // 面板打开时点击外部区域:关闭面板。
         let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            guard let self, self.panel.isVisible || self.awaitingGeometry else { return }
+            guard let self, self.panel?.isVisible == true || self.awaitingGeometry else { return }
             guard ProcessInfo.processInfo.environment["HAGIMI_PANEL_BENCH"] == nil else { return }
             self.dismissPanel(source: .userAction)
         }
@@ -930,14 +979,14 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     }
 
     private func togglePanel() {
-        if panel.isVisible || awaitingGeometry {
+        if panel?.isVisible == true || awaitingGeometry {
             dismissPanel()
         } else {
             showPanel()
         }
     }
 
-    var isVisible: Bool { panel.isVisible && !awaitingGeometry }
+    var isVisible: Bool { panel?.isVisible == true && !awaitingGeometry }
 
     #if DISPLAY_CONTROL
     func mediaOSDAnchor(on screen: NSScreen) -> CGRect? {
@@ -951,26 +1000,30 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     }
     #endif
 
-    /// 开关关闭时同步停止本窗口的显示和回读，保留位置与预热内容供再次打开。
+    /// 开关关闭时同步停止本窗口显示、回读并卸载闲置窗口树，避免保留无用常驻内存。
     func setMenuBarEntryEnabled(_ enabled: Bool) {
-        if !enabled {
+        if enabled {
+            ensurePanelLoaded()
+        } else {
             statusHoverTooltipController?.cancelAndHide()
             dismissPanel(animated: false)
+            teardownPanelIfIdle()
         }
         statusItem.isVisible = enabled
     }
 
     func presentBenchmarkHost() {
         guard NativePanelMotionMode.diagnostics else { return }
-        if !panel.isVisible { showPanel() }
+        if panel?.isVisible != true { showPanel() }
     }
 
     func presentAnimationPrototype() {
-        if !panel.isVisible { showPanel() }
-        panel.makeKeyAndOrderFront(nil)
+        if panel?.isVisible != true { showPanel() }
+        panel?.makeKeyAndOrderFront(nil)
     }
 
     private func showPanel() {
+        let panel = ensurePanelLoaded()
         #if DISPLAY_CONTROL
         store.displayControlController.dismissMediaControlOSD()
         #endif
@@ -1022,8 +1075,10 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         }
 
         // 呼出直接显示已准备好的画面，展开区继续使用原有共享运动。
+        // 冷重建若先走过 awaitingGeometry 会置 ignoresMouseEvents，这里显式恢复。
         // 成为 key window 会把焦点落在第一个可聚焦行。指针呼出先记成指针输入，
         // 再在下一轮清掉这处自动焦点，避免首行无故套上键盘轮廓。
+        panel.ignoresMouseEvents = false
         panel.alphaValue = 1
         schedulePointerFocusReset()
         panel.makeKeyAndOrderFront(nil)
@@ -1049,7 +1104,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         animated: Bool = true
     ) {
         let decision = FluidPanelDismissalDecision.make(
-            panelIsVisible: panel.isVisible,
+            panelIsVisible: panel?.isVisible == true,
             awaitingGeometry: awaitingGeometry,
             dismissalInProgress: dismissalInProgress,
             source: source
@@ -1059,7 +1114,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         if decision.closesAwaitingGeometry {
             awaitingGeometry = false
             panelMotion?.suspend()
-            panel.orderOut(nil)
+            panel?.orderOut(nil)
             resetKeyboardFocus()
             panelRefreshGate.close()
             if decision.shouldCancelExpandedInterfaceSession {
@@ -1068,6 +1123,8 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
             refreshStatusItemToolTip()
             return
         }
+
+        guard let panel else { return }
 
         // 先锁住关闭状态再 cancel:AppKit 可能同步发出 didEnd 回调,回调只需
         // 观察到幂等状态并返回,避免递归 cancel/重复动画。
@@ -1107,13 +1164,15 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
 
     private func completePanelDismissal(generation: Int) {
         guard generation == dismissGeneration else { return }
-        panel.orderOut(nil)
-        resetKeyboardFocus()
-        panelMotion?.resetForHiddenPanel?()
-        #if DEBUG
-        PanelUXAcceptanceProbe.record("menu.hide", visible: panel.isVisible)
-        #endif
-        panel.alphaValue = 1
+        if let panel {
+            panel.orderOut(nil)
+            resetKeyboardFocus()
+            panelMotion?.resetForHiddenPanel?()
+            #if DEBUG
+            PanelUXAcceptanceProbe.record("menu.hide", visible: panel.isVisible)
+            #endif
+            panel.alphaValue = 1
+        }
         if #unavailable(macOS 27.0) {
             statusItem.button?.highlight(false)
         }
@@ -1123,8 +1182,6 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         // 关门晚于上面的隐藏回调发布,保证 isPanelVisible 变 false 的
         // 最后一次转发送达视图、驱动隐藏复位;此后冻结面板树。
         panelRefreshGate.close()
-        // 隐藏期间保留窗口内容及几何，避免再次呼出时同步重挂整棵宿主树。
-        // 采样可见租约、观察门控和运动暂停独立负责隐藏态的后台开销。
     }
 
     /// dismissPanel 代际令牌,showPanel 时递增使在途淡出回调失效。
@@ -1132,11 +1189,11 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     /// 指针呼出后的清焦点代际。按键或更新的呼出/隐藏会使过期清理失效。
     private var pointerFocusResetID = 0
 
-    /// 面板视图常驻，隐藏后键盘焦点也会留下来。隐藏时直接清掉。
+    /// 面板视图热保留期间隐藏后键盘焦点会留下来，隐藏时直接清掉。
     private func resetKeyboardFocus() {
         pointerFocusResetID &+= 1
         (panel as? NativePanelWindow)?.cancelPointerFocusReset = nil
-        panel.makeFirstResponder(nil)
+        panel?.makeFirstResponder(nil)
         NotificationCenter.default.post(name: .hagimiPanelKeyboardFocusReset, object: nil)
     }
 
@@ -1158,12 +1215,12 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
 
     private func applyPointerFocusReset(id: Int) {
         guard id == pointerFocusResetID else { return }
-        panel.makeFirstResponder(nil)
+        panel?.makeFirstResponder(nil)
         NotificationCenter.default.post(name: .hagimiPanelKeyboardFocusReset, object: nil)
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, id == self.pointerFocusResetID else { return }
-                self.panel.makeFirstResponder(nil)
+                self.panel?.makeFirstResponder(nil)
                 NotificationCenter.default.post(name: .hagimiPanelKeyboardFocusReset, object: nil)
             }
         }
@@ -1185,6 +1242,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     }
 
     private func setPanelFrame(size: CGSize, display: Bool = true) {
+        guard let panel else { return }
         if let screen = NativePanelMotionMode.testScreen {
             updateContentHeightCap()
             let frame = CGRect(x: screen.visibleFrame.midX - size.width / 2,
@@ -1247,11 +1305,7 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     }
     #endif
 
-    /// 构造状态项 label 视图:内嵌尺寸读取器,内容宽度变化时更新 `statusItem.length`,
-    /// 使 variableLength 状态项宽度精确跟随图标/文字固有宽度(否则 button 会塌成默认窄宽,
-    /// 图标被挤)。水平留白模拟系统 MenuBarExtra 的边距。
-    /// 把 SwiftUI 状态项 label 快照成 NSImage 赋给 `button.image`,并按图像宽度更新
-    /// `statusItem.length`。快照走 SwiftUI 现有绘制,样式与旧的子视图完全一致。
+    /// 直接更新状态项图像，按图像的逻辑宽度为按钮预留空间。
     private func refreshStatusItemImage(displayedLoad: Double? = nil) {
         // 用「状态项按钮的外观」而非 App 全局外观来决定墨色:菜单栏图标的黑/白由
         // 系统按当前壁纸/菜单栏底色决定(彩色壁纸下会走白字模式),button 的
@@ -1317,8 +1371,9 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
             showsHUDBadge: showsHUDBadge
         )
 
-        // 指标(文本)模式:无现成位图,仍用 ImageRenderer 快照。
-        // 先按最大屏 scale 与当前指标文本构造去重键,命中即跳过整套快照渲染。
+        // 指标(文本)模式:直接走 CoreGraphics + CoreText 栅格化,避免 SwiftUI.ImageRenderer
+        // 拉起 Metal/RenderBox 离屏管线导致数十 MB 图形内存常驻。
+        // 先按最大屏 scale、外观与当前指标文本构造去重键,命中即跳过重绘。
         let scale = NSScreen.screens.map(\.backingScaleFactor).max()
             ?? statusItem.button?.window?.backingScaleFactor
             ?? NSScreen.main?.backingScaleFactor ?? 2
@@ -1328,61 +1383,30 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
         let renderKey = MenuBarMetricsRenderKey(
             items: store.menuBarMetricItems,
             isDark: isDark,
+            increaseContrast: increaseContrast,
             layout: store.settings.menuBarMetricLayoutStyle,
             scale: scale,
             badge: badge
         )
         guard renderKey != lastMetricsRenderKey else { return }
 
-        // autoreleasepool 确保每次快照产生的 CG/SVG 中间对象在本次调用结束即释放,不再攒到内存高水位。
-        autoreleasepool {
-            let label = MenuBarStatusLabel(store: store, darkMode: isDark)
-                .environment(\.colorScheme, isDark ? .dark : .light)
-                .padding(.horizontal, Self.statusItemHorizontalPadding)
-                .fixedSize()
-
-            let renderer = ImageRenderer(content: label)
-            renderer.proposedSize = ProposedViewSize(width: nil, height: 22)
-            // 按所有屏幕里的最大 backingScaleFactor 光栅化:菜单栏在每块屏幕各画一遍,若只按
-            // 主屏 scale 烤成位图,到 scale 更高的副屏会被放大而模糊。取最大 scale 后,任何屏幕
-            // 都是缩小(清晰)而非放大。point 尺寸 = 像素/scale 不变,故状态项宽度、布局不受影响。
-            renderer.scale = scale
-
-            // 把选定外观设为当前绘制上下文,使内部的 NSAppearance.currentDrawing() 判定
-            // 与上面 isDark 一致(否则 ImageRenderer 会用 App 全局外观绘制)。
-            var cgImage: CGImage?
-            appearance.performAsCurrentDrawingAppearance {
-                cgImage = renderer.cgImage
-            }
-            guard let cgImage else { return }
-
-            let pointSize = NSSize(width: CGFloat(cgImage.width) / scale, height: CGFloat(cgImage.height) / scale)
-            let base = NSImage(cgImage: cgImage, size: pointSize)
-            base.isTemplate = false
-            let image: NSImage
-            if badge.needsOverlay {
-                // 徽章是后处理盖上去的:标签本身不含告警/HUD 状态,
-                // 快照宽度不变,状态项长度也不受影响。告警右上、HUD 右下，可共存。
-                image = NSImage(size: pointSize, flipped: false) { rect in
-                    base.draw(in: rect)
-                    if badge.drawsAlert {
-                        MenuBarAlertBadge.draw(in: rect, darkMode: isDark)
-                    }
-                    if badge.drawsHUD {
-                        MenuBarHUDBadge.draw(in: rect, darkMode: isDark)
-                    }
-                    return true
-                }
-                image.isTemplate = false
-            } else {
-                image = base
-            }
-
-            statusItem.button?.image = image
-            updateStatusItemLength(pointSize.width)
-            // 仅在成功产出图像后记录去重键:渲染失败(cgImage 为 nil)时保留旧键,下个 tick 会重试。
-            lastMetricsRenderKey = renderKey
+        guard let image = MenuBarMetricImageRenderer.image(
+            items: renderKey.items,
+            layoutStyle: renderKey.layout,
+            isDark: isDark,
+            increaseContrast: increaseContrast,
+            scale: scale,
+            horizontalPadding: Self.statusItemHorizontalPadding,
+            badge: badge,
+            appearance: appearance
+        ) else {
+            return
         }
+
+        statusItem.button?.image = image
+        updateStatusItemLength(image.size.width)
+        // 仅在成功产出图像后记录去重键:渲染失败时保留旧键,下个 tick 会重试。
+        lastMetricsRenderKey = renderKey
     }
 
     private func updateStatusItemLength(_ width: CGFloat) {
@@ -1468,12 +1492,22 @@ final class FluidPanelController: NSObject, NSWindowDelegate {
     /// 打开设置窗口前关闭面板(供 AppDelegate 的 openSettings 闭包调用)。
     /// 不直接调用 openSettingsAction,因为关闭面板和打开设置需要由外部协调。
     func dismissPanelForSettings() {
-        guard panel.isVisible || awaitingGeometry else { return }
+        guard panel?.isVisible == true || awaitingGeometry else { return }
         // 设置窗口需要立即接管焦点;沿用统一关闭状态机并跳过淡出。
         // macOS 27 由 session.cancel() 结束官方 expanded-interface 会话,
         // 旧系统的私有通知只在 dismissPanel 的 legacy availability 分支发送。
         dismissPanel(source: .userAction, animated: false)
     }
+
+    #if DEBUG
+    var isGeometryReadyForTesting: Bool { panelMotion?.currentFrame != nil }
+    var isPanelLoadedForTesting: Bool { panel != nil && hostingView != nil }
+    var panelForTesting: NSPanel? { panel }
+    var hostingViewForTesting: NSView? { hostingView }
+    func showPanelForTesting() { showPanel() }
+    func dismissPanelForTesting() { dismissPanel(source: .userAction, animated: false) }
+    func teardownPanelForTesting() { teardownPanelIfIdle() }
+    #endif
 
     // MARK: - NSWindowDelegate
 
@@ -1584,7 +1618,7 @@ extension FluidPanelController: NSStatusItemExpandedInterfaceDelegate {
 }
 
 extension FluidPanelController: PanelWindowSubmissionAdapter {
-    var isWindowUnoccluded: Bool { panel.isVisible && panel.occlusionState.contains(.visible) }
+    var isWindowUnoccluded: Bool { panel?.isVisible == true && panel?.occlusionState.contains(.visible) == true }
     func bindMotion(_ motion: SingleHostMotionCoordinator) {
         panelMotion = motion
         if motion.currentFrame != nil { geometryDidPrepare() }
@@ -1595,9 +1629,9 @@ extension FluidPanelController: PanelWindowSubmissionAdapter {
         showPanel()
     }
     func submitWindowFrame(size: CGSize, frameID: UInt) {
-        guard panel.contentView != nil else { return }
+        guard panel?.contentView != nil else { return }
         setPanelFrame(size: size, display: false)
     }
-    func currentScreen() -> NSScreen? { NativePanelMotionMode.testScreen ?? statusItem.button?.window?.screen ?? panel.screen }
+    func currentScreen() -> NSScreen? { NativePanelMotionMode.testScreen ?? statusItem.button?.window?.screen ?? panel?.screen }
     func completePresentationLayout() { hostingView?.layoutSubtreeIfNeeded() }
 }

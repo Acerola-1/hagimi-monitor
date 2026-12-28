@@ -410,9 +410,10 @@ struct MonitorPanelView: View {
                     // 面板呼出时单次脉冲提示；避免常驻循环动画持续占用刷新时钟。
                     .compatiblePulseEffect(trigger: store.isPanelVisible)
 
-                Text(String(localized: "SYSTEM · LIVE"))
-                    .monitorPanelLabelFont(tracking: 1.1)
-                    .foregroundStyle(theme.captionText)
+                Text(String(localized: "Hagimi Monitor"))
+                    .monitorPanelHeaderLabelFont()
+                    .foregroundStyle(theme.secondaryText)
+                    .lineLimit(1)
 
                 if let mark = TemporaryInstanceOverrides.label {
                     Text(mark)
@@ -1254,7 +1255,8 @@ struct CPUCoresDetail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(shape.fill(theme.palette.coreSurface))
+        .background(shape.fill(theme.palette.coreClusterFill(for: color)))
+        .overlay(shape.strokeBorder(theme.palette.coreClusterBorder(for: color), lineWidth: 0.5))
         .overlay {
             if let activeID = hoveredCore, let core = cores.first(where: { $0.index == activeID }) {
                 coreHoverBubbleOverlay(for: core, in: cores, color: color)
@@ -1449,6 +1451,7 @@ struct CoreRingHoverRegion: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            removeMonitors()
             guard let window else { return }
             if let panel = window as? NativePanelWindow {
                 panelPointer = panel.pointerDidChange.sink { [weak self] in self?.checkPointer() }
@@ -1467,10 +1470,14 @@ struct CoreRingHoverRegion: NSViewRepresentable {
             }
         }
 
-        func stopTracking() {
+        private func removeMonitors() {
             panelPointer = nil
             if let buttonMonitor { NSEvent.removeMonitor(buttonMonitor) }
             buttonMonitor = nil
+        }
+
+        func stopTracking() {
+            removeMonitors()
             onHover?(nil)
         }
 
@@ -2774,7 +2781,41 @@ private struct PanelCardBrightenModifier: ViewModifier {
 }
 
 private extension Font {
-    static let panelMainReading = Font.system(size: 13, weight: .semibold).monospacedDigit()
+    static func panelMainReading(for style: PanelStyle) -> Font {
+        style == .enamel
+            ? .system(size: 13, weight: .bold).monospacedDigit()
+            : .system(size: 13, weight: .semibold).monospacedDigit()
+    }
+}
+
+private struct PanelHeaderLabelFontModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 11.5, weight: .semibold))
+            .kerning(0.15)
+    }
+}
+
+private struct PanelReadingFontModifier: ViewModifier {
+    @Environment(\.panelStyle) private var panelStyle
+
+    func body(content: Content) -> some View {
+        content.font(.panelMainReading(for: panelStyle))
+    }
+}
+
+private struct PanelMetricLabelFontModifier: ViewModifier {
+    @Environment(\.panelStyle) private var panelStyle
+
+    func body(content: Content) -> some View {
+        if panelStyle == .enamel {
+            content.font(.system(size: 12.5, weight: .semibold))
+        } else {
+            content
+                .font(.callout.weight(.medium))
+                .kerning(0.15)
+        }
+    }
 }
 
 extension View {
@@ -2786,6 +2827,10 @@ extension View {
 }
 
 extension Text {
+    func monitorPanelHeaderLabelFont() -> some View {
+        modifier(PanelHeaderLabelFontModifier())
+    }
+
     func monitorPanelLabelFont(tracking: CGFloat) -> some View {
         self
             .font(.caption2.weight(.semibold))
@@ -2793,12 +2838,11 @@ extension Text {
     }
 
     func monitorPanelReadingFont() -> some View {
-        self.font(.panelMainReading)
+        modifier(PanelReadingFontModifier())
     }
 
     func monitorPanelMetricLabelFont() -> some View {
-        self.font(.callout.weight(.medium))
-            .kerning(0.15)
+        modifier(PanelMetricLabelFontModifier())
     }
 
     func monitorPanelCaptionFont(_ style: Font.TextStyle = .subheadline, weight: Font.Weight = .medium) -> some View {
@@ -3634,7 +3678,7 @@ private struct BluetoothGlassRow: View, Equatable {
                         .monitorPanelModuleTitleSlot()
 
                     Text(devices.isEmpty ? "--" : module.summary)
-                        .font(devices.isEmpty ? .subheadline : .panelMainReading)
+                        .font(devices.isEmpty ? .subheadline : .panelMainReading(for: theme.palette.style))
                         .foregroundStyle(devices.isEmpty ? theme.captionText : theme.valueText)
                         .lineLimit(1)
                         .overlay(alignment: .trailing) {
@@ -4875,6 +4919,7 @@ struct DelayedTooltipOverlay: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            removeEventObservers()
             guard let window else { return }
             if let panel = window as? NativePanelWindow {
                 panelPointer = panel.pointerDidChange.sink { [weak self] in self?.checkPointer() }
@@ -4887,10 +4932,14 @@ struct DelayedTooltipOverlay: NSViewRepresentable {
             }
         }
 
-        func stopObserving() {
+        private func removeEventObservers() {
             panelPointer = nil
             if let buttonMonitor { NSEvent.removeMonitor(buttonMonitor) }
             buttonMonitor = nil
+        }
+
+        func stopObserving() {
+            removeEventObservers()
             if let trackingArea {
                 removeTrackingArea(trackingArea)
                 self.trackingArea = nil

@@ -67,7 +67,7 @@ struct MenuBarMetricLabel: View {
     /// 横排(icon/text):总宽由 `MenuBarMetricWidthEngine` 按各指标的最大预留一次性算死,
     /// 与任何实时数值无关--左右边缘与邻居图标的距离恒定不动;每格区域按「常用宽度」
     /// 划定,常用范围内的位数变化被区域内空白吸收,位置纹丝不动,富余均摊为格间间距。
-    /// 字体与菜单栏观感同族(SF Rounded,引擎同源 NSFont 桥接),尾部单位小一号弱化。
+    /// 数字使用系统正文，尾部单位用小号圆体弱化。
     private var horizontalBody: some View {
         let layout = MenuBarMetricWidthEngine.horizontalLayout(for: items, layout: layoutStyle)
         return HStack(spacing: layout.gap) {
@@ -75,7 +75,6 @@ struct MenuBarMetricLabel: View {
                 horizontalCell(for: item)
             }
         }
-        .font(Font(MenuBarMetricWidthEngine.horizontalValueFont))
         .lineLimit(1)
         .allowsTightening(false)
         .fixedSize()
@@ -114,7 +113,7 @@ struct MenuBarMetricLabel: View {
     private func valueText(for item: MenuBarMetricItem) -> some View {
         splitValueView(
             numericValue(for: item),
-            digitFont: nil,
+            digitFont: Font(MenuBarMetricWidthEngine.horizontalValueFont),
             unitFont: Font(MenuBarMetricWidthEngine.unitFont),
             unitOpacity: 0.75
         )
@@ -162,7 +161,7 @@ struct MenuBarMetricLabel: View {
     @ViewBuilder
     private func splitValueView(
         _ rawValue: String,
-        digitFont: Font?,
+        digitFont: Font,
         unitFont: Font,
         unitOpacity: Double
     ) -> some View {

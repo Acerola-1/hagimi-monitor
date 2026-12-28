@@ -244,14 +244,32 @@ enum ReportWindowPresenter {
     private static func handleWindowClose() {
         activePrintOperation = nil
         printDelegate = nil
+        commandState.stopObserving()
         viewModel?.teardown()
         viewModel = nil
+        if let window {
+            window.delegate = nil
+            window.contentView = nil
+        }
         window = nil
         refreshCommands()
         windowDelegate = nil
         themeCancellable?.cancel()
         themeCancellable = nil
+        MemoryReclaim.trimAfterTeardown()
     }
+
+    #if DEBUG
+    static var windowForTesting: NSWindow? { window }
+    static var viewModelForTesting: NativeReportViewModel? { viewModel }
+    static func closeForTesting() {
+        if let window {
+            window.close()
+        } else {
+            handleWindowClose()
+        }
+    }
+    #endif
 }
 
 @MainActor
@@ -395,5 +413,10 @@ final class ReportCommandState: ObservableObject {
         modelSubscription = model.objectWillChange
             .receive(on: RunLoop.main)
             .sink { _ in ReportWindowPresenter.refreshCommands() }
+    }
+
+    func stopObserving() {
+        modelSubscription?.cancel()
+        modelSubscription = nil
     }
 }

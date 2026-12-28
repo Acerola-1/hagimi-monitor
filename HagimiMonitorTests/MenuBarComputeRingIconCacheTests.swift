@@ -164,4 +164,18 @@ struct MenuBarComputeRingIconCacheTests {
             #expect(stressed !== MenuBarComputeRingIcon.image(load: 77, darkMode: dark, coreLevel: .busy))
         }
     }
+
+    @Test("Ring icon cache stays bounded under deterministic LRU limit")
+    func cacheStaysBoundedUnderChurn() {
+        MenuBarComputeRingIcon.clearCacheForTesting()
+        var last: NSImage?
+        for index in 0..<200 {
+            let load = Double(index % 101)
+            let dark = index.isMultiple(of: 2)
+            last = MenuBarComputeRingIcon.image(load: load, darkMode: dark)
+            #expect(MenuBarComputeRingIcon.cachedCountForTesting <= MenuBarComputeRingIcon.maxCacheEntries)
+        }
+        let repeatLast = MenuBarComputeRingIcon.image(load: Double(199 % 101), darkMode: false)
+        #expect(repeatLast === last)
+    }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import HagimiMonitorDirect
@@ -263,25 +264,53 @@ struct SettingsTests {
     }
 
     @MainActor
-    @Test func settingsWindowLifecycleReleasesOnClose() {
+    private func pumpSettingsRunLoop() {
+        autoreleasepool {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+    }
+
+    @MainActor
+    @Test func settingsWindowLifecycleReleasesOnClose() async {
         let appDelegate = AppDelegate()
         _ = appDelegate.store
         #expect(SettingsWindowPresenter.settingsWindow == nil)
 
-        SettingsWindowPresenter.open()
-        let window1 = SettingsWindowPresenter.settingsWindow
-        #expect(window1 != nil)
+        weak var weakWindow1: NSWindow?
+        autoreleasepool {
+            SettingsWindowPresenter.open()
+            let window1 = SettingsWindowPresenter.settingsWindow
+            weakWindow1 = window1
+            #expect(window1 != nil)
+            SettingsWindowPresenter.close()
+            #expect(SettingsWindowPresenter.settingsWindow == nil)
+        }
 
-        SettingsWindowPresenter.close()
-        #expect(SettingsWindowPresenter.settingsWindow == nil)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while weakWindow1 != nil && ContinuousClock.now < deadline {
+            await Task.yield()
+            pumpSettingsRunLoop()
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(weakWindow1 == nil, "关闭设置窗口后 NSWindow 应彻底析构")
 
-        SettingsWindowPresenter.open()
-        let window2 = SettingsWindowPresenter.settingsWindow
-        #expect(window2 != nil)
-        #expect(window2 !== window1)
-
-        SettingsWindowPresenter.close()
-        #expect(SettingsWindowPresenter.settingsWindow == nil)
+        var window2: NSWindow?
+        autoreleasepool {
+            SettingsWindowPresenter.open()
+            window2 = SettingsWindowPresenter.settingsWindow
+            #expect(window2 != nil)
+            SettingsWindowPresenter.close()
+            #expect(SettingsWindowPresenter.settingsWindow == nil)
+        }
+        weak var weakWindow2 = window2
+        window2 = nil
+        let deadline2 = ContinuousClock.now.advanced(by: .seconds(3))
+        while weakWindow2 != nil && ContinuousClock.now < deadline2 {
+            await Task.yield()
+            pumpSettingsRunLoop()
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(weakWindow2 == nil, "二次关闭设置窗口后 NSWindow 应彻底析构")
     }
 
     @MainActor
